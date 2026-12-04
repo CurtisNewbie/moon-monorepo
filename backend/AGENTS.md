@@ -54,7 +54,7 @@ See service-specific `doc/config.md` for custom properties.
 
 ## Database Schema Migrations
 
-**No auto-migration.** Versioned DDL lives in `docs/schema/`: `docs/schema/current/` holds the live per-service snapshot, `docs/schema/vX.Y.Z/` holds each release's increments, and `release/db-changes.md` is the release manifest. See `docs/agents/db-schema.md` for the layout, the update rules, and how the manifest is maintained.
+**No auto-migration.** Versioned DDL lives in `docs/schema/`: `docs/schema/current/` holds the live per-service snapshot, `docs/schema/vX.Y.Z/` holds each release's increments, and `release/db-changes.md` is the release manifest.
 
 ## Deployment
 
@@ -62,4 +62,4 @@ Production runs on Docker Compose (`deploy/docker-compose.yml`): Nginx reverse p
 
 ## Code review
 
-Backend Go code answers to the review contract in `docs/agents/code-review-backend.md`: the `miso` skill's checklist, walked entry by entry against the diff.
+Backend Go code answers to its review contract: the `miso` skill's checklist, walked entry by entry against the diff.

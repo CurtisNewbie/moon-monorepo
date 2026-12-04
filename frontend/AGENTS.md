@@ -51,4 +51,4 @@ Layout changes at one boundary: compact at 768px and below, wide at 769px and ab
 
 ## Code review
 
-Frontend code answers to the review contract in `frontend/moon/doc/agents/code-review.md`.
+Frontend code answers to its review contract: Angular 11 / NgModule, TSLint, i18n, pagination and the project docs above.

@@ -34,7 +34,7 @@ The tag is the last step. Do not tag until the version commit has been reviewed.
 git log --oneline "$(git describe --tags --abbrev=0)"..HEAD
 ```
 
-Everything intended for the release is merged; no open ticket under `.scratch/` targets it.
+Everything intended for the release is merged; no open ticket targets it.
 
 ### 1.2 Verify the schema increment
 
@@ -50,7 +50,7 @@ Must be true:
 - `docs/schema/current/` already contains the same changes
 - `release/db-changes.md` has the release section, the SQL links, and the apply order ("before deploying the code", non-idempotent)
 
-Rules: [`docs/agents/db-schema.md`](../docs/agents/db-schema.md). No pending DDL for a service means no file for it.
+No pending DDL for a service means no file for it.
 
 ### 1.3 Write release notes
 

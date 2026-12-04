@@ -134,8 +134,8 @@
    glyph is centred inside it. The glyph body is 54x34 with a 10px-proud tab,
    so the whole silhouette is 54x44. Its 10px top margin reserves the tab in
    the flow. Covered, uncovered and file rows therefore share one row height,
-   and the toggle never resizes a row. Geometry from the approved mock:
-   .scratch/folder-preview/design/folder-glyph-v3.html (variant M). */
+   and the toggle never resizes a row. Geometry from the approved
+   `folder-glyph-v3` mock (variant M). */
 .dir-glyph-slot {
   display: inline-block;
   height: 60px;
