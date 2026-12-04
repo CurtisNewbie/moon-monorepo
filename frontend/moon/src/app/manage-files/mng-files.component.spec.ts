@@ -1945,6 +1945,62 @@ describe('MngFilesComponent row menu basket', () => {
     expect(menuItems().length).toBeGreaterThan(0);
     expect(basketItem()).toBeUndefined();
   });
+
+  describe('tray open while the basket empties', () => {
+    const OTHER = imgFile('u1', 'b.png');
+
+    it('closes the tray when the star removes the last entry', () => {
+      component.bookmarkFile(FILE);
+      component.trayOpen = true;
+
+      component.bookmarkFile(FILE);
+
+      expect(fileBookmark.isEmpty()).toBe(true);
+      expect(component.trayOpen).toBe(false);
+    });
+
+    it('keeps the tray open while other entries remain', () => {
+      component.bookmarkFile(FILE);
+      component.bookmarkFile(OTHER);
+      component.trayOpen = true;
+
+      component.bookmarkFile(FILE);
+
+      expect(component.trayOpen).toBe(true);
+    });
+
+    it('closes the tray when select-all unbookmarks everything', () => {
+      component.fileInfoList = [FILE];
+      component.bookmarkFile(FILE);
+      component.trayOpen = true;
+
+      component.onSelectAll({
+        key: 'a',
+        metaKey: true,
+        ctrlKey: false,
+        target: { tagName: 'div' },
+        preventDefault: () => undefined,
+      } as any);
+
+      expect(fileBookmark.isEmpty()).toBe(true);
+      expect(component.trayOpen).toBe(false);
+    });
+
+    it('leaves an already-empty tray open on select-all', () => {
+      component.fileInfoList = [];
+      component.trayOpen = true;
+
+      component.onSelectAll({
+        key: 'a',
+        metaKey: true,
+        ctrlKey: false,
+        target: { tagName: 'div' },
+        preventDefault: () => undefined,
+      } as any);
+
+      expect(component.trayOpen).toBe(true);
+    });
+  });
 });
 
 /**

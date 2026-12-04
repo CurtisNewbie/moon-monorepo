@@ -172,9 +172,14 @@ export class FileTrayComponent implements OnInit {
   }
 
   reload() {
+    let hadFiles = this.dat.length > 0;
     this.dat = [];
     for (let f of this.fileBookmark.bucket.values()) {
       this.dat.push(f);
+    }
+    // Opening a tray that is already empty keeps the empty state on screen.
+    if (hadFiles && this.fileBookmark.isEmpty()) {
+      this.closed.emit();
     }
   }
 
@@ -191,9 +196,6 @@ export class FileTrayComponent implements OnInit {
   removeBookmark(fileKey: string) {
     this.fileBookmark.del(fileKey);
     this.reload();
-    if (!this.dat || this.dat.length < 1) {
-      this.dialog.closeAll();
-    }
   }
 
   moveToDir() {
@@ -301,7 +303,9 @@ export class FileTrayComponent implements OnInit {
       .afterClosed()
       .subscribe((added) => {
         if (added) {
-          this.fileBookmark.clear();
+          for (let f of selected) {
+            this.fileBookmark.del(f.fileKey);
+          }
           this.reload();
         }
       });

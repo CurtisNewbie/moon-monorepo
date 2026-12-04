@@ -514,6 +514,7 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
     evt.preventDefault();
+    const hadBookmarks = !this.fileBookmark.isEmpty();
     const allBookmarked = this.fileInfoList.every((f) => this.fileBookmark.has(f.uuid));
     for (const f of this.fileInfoList) {
       if (allBookmarked) {
@@ -528,6 +529,7 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
         });
       }
     }
+    this.closeTrayIfBookmarkEmpty(hadBookmarks);
   }
 
   // make dir
@@ -1784,6 +1786,7 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
 
+    const hadBookmarks = !this.fileBookmark.isEmpty();
     if (!this.fileBookmark.has(f.uuid)) {
       this.fileBookmark.add({
         fileType: f.fileType,
@@ -1796,6 +1799,14 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
       this.fileBookmark.del(f.uuid);
     }
     this.curr = null;
+    this.closeTrayIfBookmarkEmpty(hadBookmarks);
+  }
+
+  /** The tray is not the actor here, so its `closed` output never fires. */
+  private closeTrayIfBookmarkEmpty(hadBookmarks: boolean) {
+    if (hadBookmarks && this.trayOpen && this.fileBookmark.isEmpty()) {
+      this.trayOpen = false;
+    }
   }
 
   showFileBookmark() {
