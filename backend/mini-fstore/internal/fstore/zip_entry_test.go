@@ -212,6 +212,39 @@ func TestZipEntryDownloadCraftedNameCannotBreakHeaders(t *testing.T) {
 	}
 }
 
+// patchZipEncrypted sets the encryption flag in the first local header and the
+// first central-directory header, producing an archive that claims a ZipCrypto
+// entry. Its bytes stay plaintext, but nothing may read them.
+func patchZipEncrypted(t *testing.T, path string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read test zip, %v", err)
+	}
+	if !bytes.HasPrefix(b, []byte("PK\x03\x04")) {
+		t.Fatal("test zip does not start with a local file header")
+	}
+	binary.LittleEndian.PutUint16(b[6:8], 0x1)
+
+	i := bytes.Index(b, []byte("PK\x01\x02"))
+	if i < 0 {
+		t.Fatal("test zip has no central directory header")
+	}
+	binary.LittleEndian.PutUint16(b[i+8:i+10], 0x1)
+
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatalf("failed to write patched test zip, %v", err)
+	}
+}
+
+func TestZipEntryDownloadRefusesEncrypted(t *testing.T) {
+	p := writeZipEntryFixture(t, []zipEntryFixture{{Name: "note.md", Body: []byte("hello hello hello")}})
+	patchZipEncrypted(t, p)
+
+	_, err := openZipEntryDownload(p, 0)
+	assertMisoErrCode(t, err, api.ZipEntryEncrypted)
+}
+
 func TestZipEntryDownloadRefusesFolder(t *testing.T) {
 	p := zipEntryFixturePath(t)
 
@@ -239,7 +272,7 @@ func TestZipEntryDownloadRefusesUnsupportedCompression(t *testing.T) {
 	p := writeZipEntryFixture(t, []zipEntryFixture{
 		{Name: "a.txt", Body: []byte("hello")},
 	})
-	patchZipMethod(t, p, 99)
+	patchZipMethod(t, p, 12)
 
 	_, err := openZipEntryDownload(p, 0)
 	assertMisoErrCode(t, err, api.IllegalFormat)

@@ -13,9 +13,12 @@ import (
 	"github.com/curtisnewbie/miso/miso"
 )
 
+// zipAESMethod is the WinZip AES compression method. archive/zip refuses it at
+// Open, but it is checked with the encryption flag so both answer the same way.
+const zipAESMethod = 99
+
 // zipEntryDownload is one opened central-directory entry of a stored archive.
-type zipEntryDownload struct {
-	// Name is the basename the browser should save the entry as.
+type zipEntryDownload struct { // Name is the basename the browser should save the entry as.
 	Name string
 
 	body       io.Reader
@@ -36,8 +39,9 @@ func (z *zipEntryDownload) Close() error {
 // openZipEntryDownload reads the archive's central directory and opens the
 // entry at index, decompressing nothing yet. An index that names no entry, a
 // folder entry, or an entry without a path segment is refused with
-// ZIP_ENTRY_NOT_FOUND. An archive that cannot be read, or an entry that cannot
-// be opened under its compression method, is refused with ILLEGAL_FORMAT.
+// ZIP_ENTRY_NOT_FOUND. An encrypted entry is refused with ZIP_ENTRY_ENCRYPTED.
+// An archive that cannot be read, or an entry that cannot be opened under its
+// compression method, is refused with ILLEGAL_FORMAT.
 //
 // Opening and closing is the whole validation the mint needs: archive/zip
 // reports an unsupported method from Open, before any byte is read.
@@ -52,6 +56,13 @@ func openZipEntryDownload(path string, index int) (*zipEntryDownload, error) {
 	if err != nil {
 		r.Close()
 		return nil, err
+	}
+
+	// archive/zip does not decrypt; it would hand ciphertext to the inflater for
+	// a deflated entry and stream the ciphertext for a stored one
+	if entry.Flags&0x1 != 0 || entry.Method == zipAESMethod {
+		r.Close()
+		return nil, api.ErrZipEntryEncrypted.New()
 	}
 
 	name := zipEntryBaseName(entry.Name)

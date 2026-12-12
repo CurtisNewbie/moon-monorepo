@@ -410,7 +410,9 @@ describe('ZipTreePreviewComponent', () => {
     expect(isSelected(readme)).toBeFalse();
   });
 
-  it('mints a key for the selected entry and opens the raw download with it', () => {
+  it('mints a key for the selected entry and opens the raw download in a new tab', () => {
+    const tab = { location: { href: '' }, close: jasmine.createSpy('close') };
+    openSpy.and.returnValue(tab as unknown as Window);
     fileService.mintZipEntryToken.and.returnValue(
       of({ error: false, msg: '', data: 'token/1' })
     );
@@ -423,14 +425,15 @@ describe('ZipTreePreviewComponent', () => {
     fixture.detectChanges();
     downloadButton().click();
 
+    expect(openSpy.calls.first().args).toEqual(['', '_blank']);
     expect(fileService.mintZipEntryToken).toHaveBeenCalledWith('zip-1', 6);
-    expect(openSpy).toHaveBeenCalledWith(
-      'fstore/file/raw?key=token%2F1',
-      '_parent'
-    );
+    expect(tab.location.href).toBe('fstore/file/raw?key=token%2F1');
+    expect(tab.close).not.toHaveBeenCalled();
   });
 
-  it('shows a refused mint in the snackbar, opens nothing and keeps the selection', () => {
+  it('shows a refused mint in the snackbar, closes the tab and keeps the selection', () => {
+    const tab = { location: { href: '' }, close: jasmine.createSpy('close') };
+    openSpy.and.returnValue(tab as unknown as Window);
     fileService.mintZipEntryToken.and.returnValue(
       of({ error: true, msg: 'not permitted' })
     );
@@ -446,12 +449,15 @@ describe('ZipTreePreviewComponent', () => {
     expect(snackBar.open).toHaveBeenCalledWith('not permitted', 'ok', {
       duration: 6000,
     });
-    expect(openSpy).not.toHaveBeenCalled();
+    expect(tab.close).toHaveBeenCalled();
+    expect(tab.location.href).toBe('');
     expect(isSelected(rowNamed('readme.txt'))).toBeTrue();
     expect(downloadButton().disabled).toBeFalse();
   });
 
-  it('shows a failed mint request in the snackbar and opens nothing', () => {
+  it('shows a failed mint request in the snackbar, closes the tab and downloads nothing', () => {
+    const tab = { location: { href: '' }, close: jasmine.createSpy('close') };
+    openSpy.and.returnValue(tab as unknown as Window);
     fileService.mintZipEntryToken.and.returnValue(
       throwError(new Error('mint failed'))
     );
@@ -467,7 +473,8 @@ describe('ZipTreePreviewComponent', () => {
     expect(snackBar.open).toHaveBeenCalledWith('downloadFailed', 'ok', {
       duration: 6000,
     });
-    expect(openSpy).not.toHaveBeenCalled();
+    expect(tab.close).toHaveBeenCalled();
+    expect(tab.location.href).toBe('');
     expect(isSelected(rowNamed('readme.txt'))).toBeTrue();
   });
 

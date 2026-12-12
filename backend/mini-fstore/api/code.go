@@ -8,5 +8,6 @@ const (
 	IllegalFormat        = "ILLEGAL_FORMAT"
 	ZipTooDeep           = "ZIP_TOO_DEEP"
 	ZipEntryNotFound     = "ZIP_ENTRY_NOT_FOUND"
+	ZipEntryEncrypted    = "ZIP_ENTRY_ENCRYPTED"
 	InvalidAuthorization = "INVALID_AUTHORIZATION"
 )

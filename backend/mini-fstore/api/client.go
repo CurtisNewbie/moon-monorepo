@@ -10,10 +10,11 @@ import (
 )
 
 var (
-	ErrFileNotFound     = errs.NewErrfCode(FileNotFound, "File is not found")
-	ErrFileDeleted      = errs.NewErrfCode(FileDeleted, "File has been deleted")
-	ErrIllegalFormat    = errs.NewErrfCode(IllegalFormat, "Illegal format")
-	ErrZipEntryNotFound = errs.NewErrfCode(ZipEntryNotFound, "No such zip entry")
+	ErrFileNotFound      = errs.NewErrfCode(FileNotFound, "File is not found")
+	ErrFileDeleted       = errs.NewErrfCode(FileDeleted, "File has been deleted")
+	ErrIllegalFormat     = errs.NewErrfCode(IllegalFormat, "Illegal format")
+	ErrZipEntryNotFound  = errs.NewErrfCode(ZipEntryNotFound, "No such zip entry")
+	ErrZipEntryEncrypted = errs.NewErrfCode(ZipEntryEncrypted, "Zip entry is encrypted and cannot be downloaded")
 )
 
 func FetchFileInfo(rail miso.Rail, req FetchFileInfoReq) (FstoreFile, error) {

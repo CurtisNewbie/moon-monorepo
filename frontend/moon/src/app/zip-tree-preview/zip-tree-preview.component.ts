@@ -94,7 +94,7 @@ export class ZipTreePreviewComponent {
 
   /**
    * Mint a key for the selected entry, then let the browser fetch it from the
-   * raw download URL. The archive stays untouched server-side.
+   * raw download URL in its own tab. The archive stays untouched server-side.
    */
   downloadSelected(): void {
     const node = this.selected;
@@ -102,16 +102,26 @@ export class ZipTreePreviewComponent {
       return;
     }
 
+    // the tab opens on the click itself, so the popup blocker does not see a
+    // window opened after an async round trip
+    const tab = window.open('', '_blank');
+
     this.fileService.mintZipEntryToken(this.data.fileKey, node.index).subscribe({
       next: (resp) => {
         if (resp.error) {
+          this.closeDownloadTab(tab);
           this.snackBar.open(resp.msg, 'ok', { duration: 6000 });
           return;
         }
-        const key = encodeURIComponent(resp.data);
-        window.open(`fstore/file/raw?key=${key}`, '_parent');
+        const url = `fstore/file/raw?key=${encodeURIComponent(resp.data)}`;
+        if (tab) {
+          tab.location.href = url;
+          return;
+        }
+        window.open(url, '_blank');
       },
       error: () => {
+        this.closeDownloadTab(tab);
         this.snackBar.open(
           this.i18n.trl('zip-tree-preview', 'downloadFailed'),
           'ok',
@@ -119,5 +129,11 @@ export class ZipTreePreviewComponent {
         );
       },
     });
+  }
+
+  private closeDownloadTab(tab: Window): void {
+    if (tab) {
+      tab.close();
+    }
   }
 }
