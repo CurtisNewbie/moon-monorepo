@@ -20,8 +20,8 @@ func zipDirNode(name string, children ...*api.ZipTreeNode) *api.ZipTreeNode {
 	return &api.ZipTreeNode{Name: name, Dir: true, Children: children}
 }
 
-func zipFileNode(name string, size int64) *api.ZipTreeNode {
-	return &api.ZipTreeNode{Name: name, Size: size}
+func zipFileNode(name string, index int, size int64) *api.ZipTreeNode {
+	return &api.ZipTreeNode{Name: name, Index: &index, Size: size}
 }
 
 func zipTreeResp(root *api.ZipTreeNode, included int, reasons ...string) api.ZipTreeResp {
@@ -37,9 +37,12 @@ func zipTreeResp(root *api.ZipTreeNode, included int, reasons ...string) api.Zip
 }
 
 // buildZipTree assembles one tree from a flat entry list for the table tests.
+// The slice position is the entry's central-directory position, as the reader
+// assigns it.
 func buildZipTree(entries []zipTreeEntry, maxDepth, maxEntries int) api.ZipTreeResp {
 	b := newZipTreeBuilder(maxDepth, maxEntries)
-	for _, e := range entries {
+	for i, e := range entries {
+		e.Index = i
 		if b.add(e) {
 			break
 		}
@@ -61,7 +64,11 @@ func renderZipTree(n *api.ZipTreeNode) string {
 				walk(c, depth+1)
 			}
 		} else {
-			fmt.Fprintf(&sb, "%s (%d)\n", n.Name, n.Size)
+			if n.Index != nil {
+				fmt.Fprintf(&sb, "%s#%d (%d)\n", n.Name, *n.Index, n.Size)
+			} else {
+				fmt.Fprintf(&sb, "%s (no index, %d)\n", n.Name, n.Size)
+			}
 		}
 	}
 	walk(n, 0)
@@ -95,11 +102,11 @@ func TestBuildZipTree(t *testing.T) {
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("doc",
 					zipDirNode("api",
-						zipFileNode("index.html", 10),
+						zipFileNode("index.html", 1, 10),
 					),
-					zipFileNode("readme.md", 5),
+					zipFileNode("readme.md", 2, 5),
 				),
-				zipFileNode("a.txt", 3),
+				zipFileNode("a.txt", 0, 3),
 			), 5),
 		},
 		{
@@ -111,12 +118,12 @@ func TestBuildZipTree(t *testing.T) {
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("a",
 					zipDirNode("b",
-						zipFileNode("c.txt", 4),
+						zipFileNode("c.txt", 0, 4),
 					),
 				),
 				zipDirNode("d",
 					zipDirNode("e",
-						zipFileNode("f.txt", 5),
+						zipFileNode("f.txt", 1, 5),
 					),
 				),
 			), 6),
@@ -130,12 +137,12 @@ func TestBuildZipTree(t *testing.T) {
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("Documents",
 					zipDirNode("doc",
-						zipFileNode("a.txt", 1),
+						zipFileNode("a.txt", 0, 1),
 					),
 				),
 				zipDirNode("windows",
 					zipDirNode("path",
-						zipFileNode("x.txt", 2),
+						zipFileNode("x.txt", 1, 2),
 					),
 				),
 			), 6),
@@ -150,15 +157,15 @@ func TestBuildZipTree(t *testing.T) {
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("..",
 					zipDirNode("etc",
-						zipFileNode("passwd", 5),
+						zipFileNode("passwd", 0, 5),
 					),
 				),
 				zipDirNode("C:",
 					zipDirNode("temp",
-						zipFileNode("file.txt", 3),
+						zipFileNode("file.txt", 2, 3),
 					),
 				),
-				zipFileNode("a\x00b.txt", 2),
+				zipFileNode("a\x00b.txt", 1, 2),
 			), 7),
 		},
 		{
@@ -171,7 +178,7 @@ func TestBuildZipTree(t *testing.T) {
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("Documents",
 					zipDirNode("empty"),
-					zipFileNode("a.txt", 10),
+					zipFileNode("a.txt", 2, 10),
 				),
 			), 3),
 		},
@@ -182,8 +189,8 @@ func TestBuildZipTree(t *testing.T) {
 				{Name: "a.txt", Size: 2},
 			},
 			want: zipTreeResp(zipDirNode("",
-				zipFileNode("a.txt", 1),
-				zipFileNode("a.txt", 2),
+				zipFileNode("a.txt", 0, 1),
+				zipFileNode("a.txt", 1, 2),
 			), 2),
 		},
 		{
@@ -195,7 +202,7 @@ func TestBuildZipTree(t *testing.T) {
 			},
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("docs",
-					zipFileNode("a.txt", 4),
+					zipFileNode("a.txt", 2, 4),
 				),
 			), 2),
 		},
@@ -207,7 +214,7 @@ func TestBuildZipTree(t *testing.T) {
 			},
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("x"),
-				zipFileNode("x", 4),
+				zipFileNode("x", 1, 4),
 			), 2),
 		},
 		{
@@ -222,9 +229,9 @@ func TestBuildZipTree(t *testing.T) {
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("adir"),
 				zipDirNode("Zdir"),
-				zipFileNode("Apple.txt", 2),
-				zipFileNode("banana.txt", 3),
-				zipFileNode("zebra.txt", 1),
+				zipFileNode("Apple.txt", 1, 2),
+				zipFileNode("banana.txt", 2, 3),
+				zipFileNode("zebra.txt", 0, 1),
 			), 5),
 		},
 		{
@@ -238,7 +245,7 @@ func TestBuildZipTree(t *testing.T) {
 			maxDepth: 2,
 			want: zipTreeResp(zipDirNode("",
 				zipDirNode("a",
-					zipFileNode("b.txt", 5),
+					zipFileNode("b.txt", 1, 5),
 				),
 			), 2, api.ZipTreeTruncatedByDepth),
 		},
@@ -251,8 +258,8 @@ func TestBuildZipTree(t *testing.T) {
 			},
 			maxEntries: 2,
 			want: zipTreeResp(zipDirNode("",
-				zipFileNode("a.txt", 1),
-				zipFileNode("b.txt", 2),
+				zipFileNode("a.txt", 0, 1),
+				zipFileNode("b.txt", 1, 2),
 			), 2, api.ZipTreeTruncatedByEntries),
 		},
 		{
@@ -265,8 +272,8 @@ func TestBuildZipTree(t *testing.T) {
 			maxDepth:   2,
 			maxEntries: 2,
 			want: zipTreeResp(zipDirNode("",
-				zipFileNode("a.txt", 1),
-				zipFileNode("b.txt", 2),
+				zipFileNode("a.txt", 0, 1),
+				zipFileNode("b.txt", 1, 2),
 			), 2, api.ZipTreeTruncatedByDepth),
 		},
 		{
@@ -288,7 +295,7 @@ func TestBuildZipTree(t *testing.T) {
 			},
 			maxEntries: 1,
 			want: zipTreeResp(zipDirNode("",
-				zipFileNode("a.txt", 1),
+				zipFileNode("a.txt", 0, 1),
 			), 1, api.ZipTreeTruncatedByEntries),
 		},
 		{
@@ -306,6 +313,60 @@ func TestBuildZipTree(t *testing.T) {
 					),
 				),
 			), 3, api.ZipTreeTruncatedByEntries),
+		},
+		{
+			name: "file nodes carry their archive position, folders carry none",
+			entries: []zipTreeEntry{
+				{Name: "docs/", Dir: true},
+				{Name: "docs/a.txt", Size: 5},
+				{Name: "b.txt", Size: 2},
+			},
+			want: zipTreeResp(zipDirNode("",
+				zipDirNode("docs",
+					zipFileNode("a.txt", 1, 5),
+				),
+				zipFileNode("b.txt", 2, 2),
+			), 3),
+		},
+		{
+			name: "two entries sharing a path keep distinct indexes",
+			entries: []zipTreeEntry{
+				{Name: "z.txt", Size: 1},
+				{Name: "docs/a.txt", Size: 2},
+				{Name: "z.txt", Size: 3},
+			},
+			want: zipTreeResp(zipDirNode("",
+				zipDirNode("docs",
+					zipFileNode("a.txt", 1, 2),
+				),
+				zipFileNode("z.txt", 0, 1),
+				zipFileNode("z.txt", 2, 3),
+			), 4),
+		},
+		{
+			name: "an omitted too-deep entry still consumes its position",
+			entries: []zipTreeEntry{
+				{Name: "a/b/c.txt", Size: 1},
+				{Name: "keep.txt", Size: 2},
+			},
+			maxDepth: 2,
+			want: zipTreeResp(zipDirNode("",
+				zipFileNode("keep.txt", 1, 2),
+			), 1, api.ZipTreeTruncatedByDepth),
+		},
+		{
+			name: "the node cap leaves surviving indexes as the archive listed them",
+			entries: []zipTreeEntry{
+				{Name: "docs/", Dir: true},
+				{Name: "docs/a.txt", Size: 1},
+				{Name: "docs/b.txt", Size: 2},
+			},
+			maxEntries: 2,
+			want: zipTreeResp(zipDirNode("",
+				zipDirNode("docs",
+					zipFileNode("a.txt", 1, 1),
+				),
+			), 2, api.ZipTreeTruncatedByEntries),
 		},
 		{
 			name:    "empty archive",
@@ -406,11 +467,29 @@ func TestReadZipTree(t *testing.T) {
 
 		want := zipTreeResp(zipDirNode("",
 			zipDirNode("docs",
-				zipFileNode("a.txt", 5),
+				zipFileNode("a.txt", 1, 5),
 			),
-			zipFileNode("b.txt", 2),
+			zipFileNode("b.txt", 2, 2),
 		), 3)
 		assertZipTreeResp(t, got, want)
+	})
+
+	t.Run("sorted siblings keep their archive positions", func(t *testing.T) {
+		// the tree sorts z.txt after a.txt, but the archive lists it first
+		p := writeTestZip(t, []testZipEntry{
+			{Name: "z.txt", Body: []byte("z")},
+			{Name: "a.txt", Body: []byte("a")},
+		})
+
+		got, err := readZipTree(p, 0, 0)
+		if err != nil {
+			t.Fatalf("readZipTree returned error, %v", err)
+		}
+
+		assertZipTreeResp(t, got, zipTreeResp(zipDirNode("",
+			zipFileNode("a.txt", 1, 1),
+			zipFileNode("z.txt", 0, 1),
+		), 2))
 	})
 
 	t.Run("explicit directory entry", func(t *testing.T) {
@@ -440,7 +519,7 @@ func TestReadZipTree(t *testing.T) {
 
 		assertZipTreeResp(t, got, zipTreeResp(zipDirNode("",
 			zipDirNode("folder",
-				zipFileNode("a.txt", 3),
+				zipFileNode("a.txt", 1, 3),
 			),
 		), 2))
 	})
@@ -459,7 +538,7 @@ func TestReadZipTree(t *testing.T) {
 		assertZipTreeResp(t, got, zipTreeResp(zipDirNode("",
 			zipDirNode("win",
 				zipDirNode("dir",
-					zipFileNode("file.txt", 3),
+					zipFileNode("file.txt", 1, 3),
 				),
 			),
 		), 3))
@@ -501,8 +580,8 @@ func TestReadZipTree(t *testing.T) {
 		}
 
 		assertZipTreeResp(t, got, zipTreeResp(zipDirNode("",
-			zipFileNode("a.txt", 1),
-			zipFileNode("b.txt", 1),
+			zipFileNode("a.txt", 0, 1),
+			zipFileNode("b.txt", 1, 1),
 		), 2, api.ZipTreeTruncatedByEntries))
 	})
 }

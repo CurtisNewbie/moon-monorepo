@@ -43,6 +43,29 @@ func TestZipTreeNodeJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("file carries its entry index, zero included", func(t *testing.T) {
+		idx := 0
+		b, err := json.Marshal(ZipTreeNode{Name: "a.txt", Index: &idx, Size: 5})
+		if err != nil {
+			t.Fatalf("Marshal returned error, %v", err)
+		}
+		want := `{"name":"a.txt","dir":false,"index":0,"size":5}`
+		if string(b) != want {
+			t.Errorf("json = %s, want %s", b, want)
+		}
+	})
+
+	t.Run("index round-trips", func(t *testing.T) {
+		in := `{"name":"a.txt","dir":false,"index":7,"size":5}`
+		var n ZipTreeNode
+		if err := json.Unmarshal([]byte(in), &n); err != nil {
+			t.Fatalf("Unmarshal returned error, %v", err)
+		}
+		if n.Index == nil || *n.Index != 7 {
+			t.Errorf("decoded index = %v, want 7", n.Index)
+		}
+	})
+
 	t.Run("zero-byte file omits size", func(t *testing.T) {
 		b, err := json.Marshal(ZipTreeNode{Name: "empty.txt"})
 		if err != nil {

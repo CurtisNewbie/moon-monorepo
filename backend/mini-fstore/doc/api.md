@@ -358,10 +358,11 @@
 
 ## GET /file/key
 
-- Description: Generate temporary file key for downloading and streaming. This endpoint is expected to be called internally by another backend service that validates the ownership of the file properly.
+- Description: Generate temporary file key for downloading and streaming. This endpoint is expected to be called internally by another backend service that validates the ownership of the file properly. With zipIndex, the key is scoped to that one entry of the stored zip file and the whole archive is re-read to validate it before any key exists; the key's download name is the entry's basename.
 - Query Parameter:
   - "fileId": actual file_id of the file record
   - "filename": the name that will be used when downloading the file
+  - "zipIndex": zero-based central-directory index of the zip entry to download, absent to download the whole file
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -369,17 +370,18 @@
     - "data": (string) response data
 - cURL:
   ```sh
-  curl -X GET 'http://localhost:8084/file/key?fileId=&filename='
+  curl -X GET 'http://localhost:8084/file/key?fileId=&filename=&zipIndex='
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
   ```go
-  // Generate temporary file key for downloading and streaming. This endpoint is expected to be called internally by another backend service that validates the ownership of the file properly.
-  func ApiGenFileKey(rail miso.Rail, fileId string, filename string) (string, error) {
+  // Generate temporary file key for downloading and streaming. This endpoint is expected to be called internally by another backend service that validates the ownership of the file properly. With zipIndex, the key is scoped to that one entry of the stored zip file and the whole archive is re-read to validate it before any key exists; the key's download name is the entry's basename.
+  func ApiGenFileKey(rail miso.Rail, fileId string, filename string, zipIndex string) (string, error) {
   	var res miso.GnResp[string]
   	err := miso.NewDynClient(rail, "/file/key", "fstore").
   		AddQuery("fileId", fileId).
   		AddQuery("filename", filename).
+  		AddQuery("zipIndex", zipIndex).
   		Get().
   		Json(&res)
   	if err != nil {
@@ -412,7 +414,8 @@
   genFileKey() {
     let fileId: any | null = null;
     let filename: any | null = null;
-    this.http.get<any>(`/fstore/file/key?fileId=${fileId}&filename=${filename}`)
+    let zipIndex: any | null = null;
+    this.http.get<any>(`/fstore/file/key?fileId=${fileId}&filename=${filename}&zipIndex=${zipIndex}`)
       .subscribe({
         next: (resp) => {
           if (resp.error) {
@@ -740,6 +743,7 @@
       - "tree": (ZipTreeNode) root folder node, its name is empty
         - "name": (string) one path segment, empty for the root node only
         - "dir": (bool) true for a folder node, false for a file node
+        - "index": (*int) file nodes only: zero-based central-directory position of the entry
         - "size": (int64) uncompressed size in bytes, files only
         - "children": ([]*api.ZipTreeNode) ordered children, folders only
       - "truncated": (bool) true when a cap left nodes out
@@ -770,6 +774,7 @@
   type ZipTreeNode struct {
   	Name string `json:"name"`      // one path segment, empty for the root node only
   	Dir bool `json:"dir"`          // true for a folder node, false for a file node
+  	Index *int `json:"index,omitempty"` // file nodes only: zero-based central-directory position of the entry
   	Size int64 `json:"size,omitempty"` // uncompressed size in bytes, files only
   	Children []*ZipTreeNode `json:"children,omitempty"` // ordered children, folders only
   }
@@ -813,6 +818,7 @@
   export interface ZipTreeNode {
     name?: string;                 // one path segment, empty for the root node only
     dir?: boolean;                 // true for a folder node, false for a file node
+    index?: number;                // file nodes only: zero-based central-directory position of the entry
     size?: number;                 // uncompressed size in bytes, files only
     children?: ZipTreeNode[];      // ordered children, folders only
   }

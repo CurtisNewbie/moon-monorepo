@@ -13,9 +13,11 @@ import (
 
 // zipTreeEntry is one archive entry as read from the zip central directory.
 type zipTreeEntry struct {
-	Name string
-	Dir  bool
-	Size int64
+	// Index is the entry's zero-based position in the central directory.
+	Index int
+	Name  string
+	Dir   bool
+	Size  int64
 }
 
 // ZipTree returns the folder and file tree of a stored zip file.
@@ -46,14 +48,16 @@ func readZipTree(path string, maxDepth, maxEntries int) (api.ZipTreeResp, error)
 	defer r.Close()
 
 	b := newZipTreeBuilder(maxDepth, maxEntries)
-	for _, f := range r.File {
+	for i, f := range r.File {
 		// the entry is a directory when its file info says so, or when its name
 		// ends with a separator, so a zip packed on Windows counts the same as
-		// one packed elsewhere
+		// one packed elsewhere. The range position is the entry's central
+		// directory index, and entries the caps leave out still consume theirs.
 		entry := zipTreeEntry{
-			Name: f.Name,
-			Dir:  f.FileInfo().IsDir() || strings.HasSuffix(f.Name, "\\"),
-			Size: int64(f.UncompressedSize64),
+			Index: i,
+			Name:  f.Name,
+			Dir:   f.FileInfo().IsDir() || strings.HasSuffix(f.Name, "\\"),
+			Size:  int64(f.UncompressedSize64),
 		}
 		// the cap is reached: stop the scan, the rest are left out
 		if b.add(entry) {
@@ -124,9 +128,11 @@ func (b *zipTreeBuilder) add(e zipTreeEntry) bool {
 		b.truncatedByEntries = true
 		return true
 	}
+	idx := e.Index
 	parent.Children = append(parent.Children, &api.ZipTreeNode{
-		Name: segments[last],
-		Size: e.Size,
+		Name:  segments[last],
+		Index: &idx,
+		Size:  e.Size,
 	})
 	b.included++
 	return false

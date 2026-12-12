@@ -13,7 +13,11 @@ import (
 
 // zipTreeCache holds successful previews for five minutes, keyed by the stored
 // file id. A cache failure only degrades the preview to a direct read.
-var zipTreeCache = redis.NewRCache[fstore.ZipTreeResp]("vfm:zip:tree", redis.RCacheConfig{Exp: 5 * time.Minute})
+//
+// The namespace carries a version: a tree built before file nodes gained their
+// entry index is not a tree the dialog can use, so the version moves with the
+// response shape and old entries expire on their own within five minutes.
+var zipTreeCache = redis.NewRCache[fstore.ZipTreeResp]("vfm:zip:tree:v2", redis.RCacheConfig{Exp: 5 * time.Minute})
 
 // zipTreeDeps is the handler seam: the mini-fstore call and the cache are
 // replaced with fakes in tests.

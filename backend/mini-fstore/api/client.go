@@ -3,15 +3,17 @@ package api
 import (
 	"io"
 	"net/url"
+	"strconv"
 
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/miso"
 )
 
 var (
-	ErrFileNotFound  = errs.NewErrfCode(FileNotFound, "File is not found")
-	ErrFileDeleted   = errs.NewErrfCode(FileDeleted, "File has been deleted")
-	ErrIllegalFormat = errs.NewErrfCode(IllegalFormat, "Illegal format")
+	ErrFileNotFound     = errs.NewErrfCode(FileNotFound, "File is not found")
+	ErrFileDeleted      = errs.NewErrfCode(FileDeleted, "File has been deleted")
+	ErrIllegalFormat    = errs.NewErrfCode(IllegalFormat, "Illegal format")
+	ErrZipEntryNotFound = errs.NewErrfCode(ZipEntryNotFound, "No such zip entry")
 )
 
 func FetchFileInfo(rail miso.Rail, req FetchFileInfoReq) (FstoreFile, error) {
@@ -44,6 +46,23 @@ func GenTempFileKey(rail miso.Rail, fileId string, filename string) (string, err
 		return "", err
 	}
 	return r.Data, nil
+}
+
+// GenZipEntryFileKey generates a temporary key scoped to one entry of a stored
+// zip file, identified by its central-directory index. The response error, when
+// present, keeps mini-fstore's code (ZIP_ENTRY_NOT_FOUND, ILLEGAL_FORMAT,
+// FILE_NOT_FOUND).
+func GenZipEntryFileKey(rail miso.Rail, fileId string, index int) (string, error) {
+	var r miso.GnResp[string]
+	err := miso.NewDynClient(rail, "/file/key", "fstore").
+		AddQuery("fileId", fileId).
+		AddQuery("zipIndex", strconv.Itoa(index)).
+		Get().
+		Json(&r)
+	if err != nil {
+		return "", err
+	}
+	return r.Res()
 }
 
 // BundleItem is one file that goes into a bundle archive.

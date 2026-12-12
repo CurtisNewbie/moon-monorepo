@@ -3,6 +3,7 @@ package web
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,10 +13,13 @@ import (
 	"github.com/curtisnewbie/mini-fstore/api"
 	"github.com/curtisnewbie/mini-fstore/internal/config"
 	"github.com/curtisnewbie/mini-fstore/internal/fstore"
+	"github.com/curtisnewbie/miso/middleware/dbquery"
 	"github.com/curtisnewbie/miso/middleware/mysql"
 	"github.com/curtisnewbie/miso/middleware/rabbit"
 	"github.com/curtisnewbie/miso/middleware/redis"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func preTest(t *testing.T) {
@@ -150,4 +154,125 @@ func TestBundleDownloadSkipsMissingStoredBytes(t *testing.T) {
 	if len(zr.File) != 0 {
 		t.Fatalf("archive has %d entries, want 0", len(zr.File))
 	}
+}
+
+// Seam: the /file/key route as miso wires it. The query string is bound into
+// DownloadFileReq by the route handler, and the minted key is read back from
+// Redis, so the zipIndex binding is asserted through the endpoint.
+func TestGenFileKeyBindsZipIndexQuery(t *testing.T) {
+	preTest(t)
+	fileId := seedStoredZipForKeyMint(t)
+
+	// the whole-file mint checks existence through dbquery's primary DB, which
+	// the mysql bootstrap registers; this package's preTest connects directly
+	dbquery.ImplGetPrimaryDBFunc(func() *gorm.DB { return mysql.GetMySQL() })
+
+	engine := gin.New()
+	engine.GET("/file/key", keyMintRouteHandler())
+	srv := httptest.NewServer(engine)
+	defer srv.Close()
+
+	t.Run("zipIndex scopes the key to that entry", func(t *testing.T) {
+		key := requestFileKey(t, srv.URL, url.Values{"fileId": {fileId}, "zipIndex": {"2"}})
+
+		ok, cf := fstore.ResolveFileKey(miso.EmptyRail(), key)
+		if !ok {
+			t.Fatal("minted key does not resolve")
+		}
+		if cf.ZipIndex == nil {
+			t.Fatal("key minted from a zipIndex query carries no index")
+		}
+		if *cf.ZipIndex != 2 {
+			t.Fatalf("zipIndex = %d, want 2", *cf.ZipIndex)
+		}
+		if cf.Name != "dup.txt" {
+			t.Fatalf("name = %q, want the entry basename %q", cf.Name, "dup.txt")
+		}
+		if cf.FileId != fileId {
+			t.Fatalf("fileId = %q, want %q", cf.FileId, fileId)
+		}
+	})
+
+	t.Run("absent zipIndex mints a whole-file key", func(t *testing.T) {
+		key := requestFileKey(t, srv.URL, url.Values{"fileId": {fileId}, "filename": {"archive.zip"}})
+
+		ok, cf := fstore.ResolveFileKey(miso.EmptyRail(), key)
+		if !ok {
+			t.Fatal("minted key does not resolve")
+		}
+		if cf.ZipIndex != nil {
+			t.Fatalf("whole-file key carries zipIndex %d, want none", *cf.ZipIndex)
+		}
+		if cf.Name != "archive.zip" {
+			t.Fatalf("name = %q, want %q", cf.Name, "archive.zip")
+		}
+	})
+}
+
+// keyMintRouteHandler builds /file/key the way RegisterApi does: miso binds the
+// query into DownloadFileReq and calls the key-mint handler.
+func keyMintRouteHandler() gin.HandlerFunc {
+	decl := miso.HttpGet("/file/key", miso.AutoHandler(
+		func(inb *miso.Inbound, req DownloadFileReq) (string, error) {
+			return ApiGenFileKey(inb, req)
+		}))
+	return decl.Handler
+}
+
+// seedStoredZipForKeyMint stores a two-duplicate zip archive under a new file
+// record and returns its file id.
+func seedStoredZipForKeyMint(t *testing.T) string {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, e := range []struct {
+		name string
+		body string
+	}{
+		{name: "docs/"},
+		{name: "dup.txt", body: "first"},
+		{name: "dup.txt", body: "second"},
+	} {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: e.name})
+		if err != nil {
+			t.Fatalf("failed to create zip entry %q, %v", e.name, err)
+		}
+		if _, err := w.Write([]byte(e.body)); err != nil {
+			t.Fatalf("failed to write zip entry %q, %v", e.name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("failed to close zip writer, %v", err)
+	}
+
+	fileId := fstore.GenFileId()
+	if err := os.WriteFile(fstore.GenStoragePath(fileId), buf.Bytes(), 0o644); err != nil {
+		t.Fatalf("failed to write stored zip, %v", err)
+	}
+	createFileRecord(t, fileId, "archive.zip", int64(buf.Len()))
+	return fileId
+}
+
+// requestFileKey calls /file/key with the query and returns the minted key.
+func requestFileKey(t *testing.T, baseUrl string, q url.Values) string {
+	t.Helper()
+	resp, err := http.Get(baseUrl + "/file/key?" + q.Encode())
+	if err != nil {
+		t.Fatalf("failed to call /file/key, %v", err)
+	}
+	defer resp.Body.Close()
+
+	var r struct {
+		Error     bool   `json:"error"`
+		ErrorCode string `json:"errorCode"`
+		Msg       string `json:"msg"`
+		Data      string `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		t.Fatalf("failed to decode /file/key response, %v", err)
+	}
+	if r.Error {
+		t.Fatalf("/file/key refused, code: %v, msg: %v", r.ErrorCode, r.Msg)
+	}
+	return r.Data
 }

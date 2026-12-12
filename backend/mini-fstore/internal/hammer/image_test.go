@@ -7,6 +7,7 @@ import (
 )
 
 func TestGiftCompressImage(t *testing.T) {
+	skipUnlessIT(t, "the gitignored ../test.jpg fixture")
 	in := "../test.jpg"
 	out := "../compressed.jpg"
 

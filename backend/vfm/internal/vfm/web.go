@@ -288,6 +288,16 @@ func ApiZipTreePreview(rail miso.Rail, db *gorm.DB, req ZipTreePreviewReq, user 
 	return PreviewZipTree(rail, db, req.FileKey, user)
 }
 
+// Mint a temporary key scoped to one entry of a zip file.
+//
+//   - misoapi-http: POST /open/api/file/zip/entry/token
+//   - misoapi-desc: User mint a temporary key that downloads one entry of a zip file, named after the entry's
+//     basename. The entry is identified by its central-directory index, as returned by the zip tree.
+//   - misoapi-resource: ref(ResManageFiles)
+func ApiGenZipEntryToken(rail miso.Rail, db *gorm.DB, req ZipEntryTokenReq, user flow.User) (string, error) {
+	return GenZipEntryTkn(rail, db, req, user)
+}
+
 // Generate file token in QRCode.
 //
 //   - misoapi-raw

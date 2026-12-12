@@ -1549,15 +1549,14 @@ func validateFileAccess(rail miso.Rail, tx *gorm.DB, fileKey string, userNo stri
 
 	// user may have access to the vfolder, which contains the file
 	if !permitted {
-		var uvid int
+		// existence read: a file may sit in several vfolders, only one of which
+		// is granted to the user
 		ok, e := dbquery.NewQuery(rail, tx).
-			Select("ifnull(uv.id, 0) as id").
 			Table("file_info fi").
 			Joins("LEFT JOIN file_vfolder fv ON (fi.uuid = fv.uuid AND fv.is_del = 0)").
 			Joins("LEFT JOIN user_vfolder uv ON (uv.user_no = ? AND uv.folder_no = fv.folder_no AND uv.is_del = 0)", userNo).
-			Where("fi.id = ?", f.FileId).
-			Limit(1).
-			ScanAny(&uvid)
+			Where("fi.id = ? AND uv.id IS NOT NULL", f.FileId).
+			HasAny()
 		if e != nil {
 			return f, errs.Wrapf(e, "failed to query user folder relation for file, id: %v", f.FileId)
 		}
@@ -1565,9 +1564,8 @@ func validateFileAccess(rail miso.Rail, tx *gorm.DB, fileKey string, userNo stri
 	}
 
 	if !permitted {
-		return f, errs.NewErrf("You are not permitted to access this file")
+		return f, errs.NewErrfCode(errs.ErrCodeNotPermitted, "You are not permitted to access this file")
 	}
-
 	return f, nil
 }
 

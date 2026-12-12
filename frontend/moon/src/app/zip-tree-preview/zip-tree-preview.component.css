@@ -101,6 +101,23 @@ mat-nested-tree-node {
   background-color: rgba(255, 255, 255, 0.06);
 }
 
+/* The selected entry is the one Download will save, so it stays marked while
+   the pointer moves elsewhere. */
+.zip-tree-row-selected,
+.zip-tree-row-selected:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Material's tree node is the focus target; the row is what the eye follows. */
+mat-tree-node.zip-tree-leaf:focus {
+  outline: none;
+}
+
+mat-tree-node.zip-tree-leaf:focus-visible .zip-tree-row {
+  outline: 1px solid rgba(255, 255, 255, 0.28);
+  outline-offset: -1px;
+}
+
 /* The left glyph column is one width for both kinds: the folder glyph doubles
    as the toggle, and a file's icon sits in the same slot, so names line up
    whatever the archive mixes at one level. */

@@ -17,6 +17,7 @@ func _clientPreTest(t *testing.T) miso.Rail {
 }
 
 func TestFetchFileInfo(t *testing.T) {
+	skipUnlessIT(t, "a live mini-fstore at localhost:8084 seeded with the hardcoded file ids")
 	rail := _clientPreTest(t)
 	ff, err := FetchFileInfo(rail, FetchFileInfoReq{
 		FileId: "file_1049792900153344189170",
@@ -39,6 +40,7 @@ func TestFetchFileInfo(t *testing.T) {
 }
 
 func TestDeleteFile(t *testing.T) {
+	skipUnlessIT(t, "a live mini-fstore at localhost:8084 seeded with the hardcoded file ids")
 	rail := _clientPreTest(t)
 	err := DeleteFile(rail, "file_1049793827766272189170")
 	if err != nil {
@@ -47,6 +49,7 @@ func TestDeleteFile(t *testing.T) {
 }
 
 func TestGenTempFileKey(t *testing.T) {
+	skipUnlessIT(t, "a live mini-fstore at localhost:8084 seeded with the hardcoded file ids")
 	rail := _clientPreTest(t)
 	key, err := GenTempFileKey(rail, "file_1052177215258624996902", "123.jpg")
 	if err != nil {
@@ -59,6 +62,7 @@ func TestGenTempFileKey(t *testing.T) {
 }
 
 func TestUploadFile(t *testing.T) {
+	skipUnlessIT(t, "a live mini-fstore at localhost:8084")
 	rail := _clientPreTest(t)
 	f, err := osutil.OpenFile("../conf.yml", os.O_RDONLY)
 	if err != nil {
@@ -73,6 +77,7 @@ func TestUploadFile(t *testing.T) {
 }
 
 func TestDownloadFile(t *testing.T) {
+	skipUnlessIT(t, "a live mini-fstore at localhost:8084 and an unexpired temp key")
 	rail := _clientPreTest(t)
 	f, err := os.CreateTemp(t.TempDir(), "test")
 	if err != nil {
@@ -93,6 +98,7 @@ func TestDownloadFile(t *testing.T) {
 }
 
 func TestTriggerUnzipFilePipeline(t *testing.T) {
+	skipUnlessIT(t, "a live mini-fstore at localhost:8084 seeded with the hardcoded file ids")
 	rail := _clientPreTest(t)
 	miso.SetLogLevel("debug")
 
@@ -106,6 +112,7 @@ func TestTriggerUnzipFilePipeline(t *testing.T) {
 }
 
 func TestDownloadFileDirect(t *testing.T) {
+	skipUnlessIT(t, "a live mini-fstore at localhost:8084 seeded with the hardcoded file ids")
 	rail := _clientPreTest(t)
 	f, err := os.CreateTemp(t.TempDir(), "test")
 	if err != nil {

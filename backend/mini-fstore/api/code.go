@@ -7,5 +7,6 @@ const (
 	FileDeleted          = "FILE_DELETED"
 	IllegalFormat        = "ILLEGAL_FORMAT"
 	ZipTooDeep           = "ZIP_TOO_DEEP"
+	ZipEntryNotFound     = "ZIP_ENTRY_NOT_FOUND"
 	InvalidAuthorization = "INVALID_AUTHORIZATION"
 )

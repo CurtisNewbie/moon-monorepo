@@ -39,8 +39,12 @@
             </ul>
         </mat-nested-tree-node>
 
-        <mat-tree-node *matTreeNodeDef="let node">
-            <div class="zip-tree-row">
+        <mat-tree-node *matTreeNodeDef="let node" class="zip-tree-leaf"
+            [attr.tabindex]="node.dir ? null : 0"
+            [attr.aria-selected]="node.dir ? null : isSelected(node)"
+            [attr.aria-label]="node.dir ? null : ('zip-tree-preview' | trl:'selectEntry':'name':node.name)"
+            (click)="toggleSelection(node)" (keydown)="onRowKeydown($event, node)">
+            <div class="zip-tree-row" [class.zip-tree-row-selected]="isSelected(node)">
                 <span class="zip-tree-toggle zip-tree-icon-slot">
                     <i class="bi zip-tree-icon" [ngClass]="iconOf(node)"></i>
                 </span>
@@ -52,5 +56,7 @@
 </div>
 
 <div mat-dialog-actions align="end">
+    <button mat-button class="zip-tree-download" [disabled]="!selected"
+        (click)="downloadSelected()">{{'zip-tree-preview' | trl:'download'}}</button>
     <button mat-button [mat-dialog-close]="true">{{'zip-tree-preview' | trl:'close'}}</button>
 </div>

@@ -8,10 +8,12 @@ import (
 
 	"github.com/curtisnewbie/mini-fstore/api"
 	"github.com/curtisnewbie/mini-fstore/internal/config"
+	"github.com/curtisnewbie/miso/middleware/dbquery"
 	"github.com/curtisnewbie/miso/middleware/mysql"
 	"github.com/curtisnewbie/miso/middleware/rabbit"
 	"github.com/curtisnewbie/miso/middleware/redis"
 	"github.com/curtisnewbie/miso/miso"
+	"gorm.io/gorm"
 )
 
 func preTest(t *testing.T) {
@@ -159,6 +161,7 @@ func TestNewPDelFileOp(t *testing.T) {
 }
 
 func TestPDelFileDirectOpt(t *testing.T) {
+	skipUnlessIT(t, "the gitignored ../storage_test and ../trash_test fixture directories")
 	miso.SetProp(config.PropStorageDir, "../storage_test")
 	miso.SetProp(config.PropTrashDir, "../trash_test")
 	c := miso.EmptyRail()
@@ -188,6 +191,7 @@ func TestPDelFileDirectOpt(t *testing.T) {
 }
 
 func TestPDelFileTrashOpt(t *testing.T) {
+	skipUnlessIT(t, "the gitignored ../storage_test and ../trash_test fixture directories")
 	miso.SetProp(config.PropStorageDir, "../storage_test")
 	miso.SetProp(config.PropTrashDir, "../trash_test")
 	c := miso.EmptyRail()
@@ -249,6 +253,7 @@ func TestListLDelFile(t *testing.T) {
 }
 
 func TestUploadFile(t *testing.T) {
+	skipUnlessIT(t, "MySQL, Redis, RabbitMQ and the gitignored ../../test_data/file_123456 fixture")
 	preTest(t)
 	ec := miso.EmptyRail()
 
@@ -342,7 +347,9 @@ func TestTransferFile(t *testing.T) {
 */
 
 func TestRandFileKey(t *testing.T) {
+	skipUnlessIT(t, "MySQL, Redis and a file table seeded with file_687330432057344050696")
 	preTest(t)
+	dbquery.ImplGetPrimaryDBFunc(func() *gorm.DB { return mysql.GetMySQL() })
 	ec := miso.EmptyRail()
 	k, er := RandFileKey(ec, "", "file_687330432057344050696")
 	if er != nil {
@@ -354,7 +361,9 @@ func TestRandFileKey(t *testing.T) {
 }
 
 func TestResolveFileId(t *testing.T) {
+	skipUnlessIT(t, "MySQL, Redis and a file table seeded with file_687330432057344050696")
 	preTest(t)
+	dbquery.ImplGetPrimaryDBFunc(func() *gorm.DB { return mysql.GetMySQL() })
 	fileId := "file_687330432057344050696"
 	ec := miso.EmptyRail()
 	pname := "myfile.txt"
@@ -388,6 +397,7 @@ func TestSanitizeStorage(t *testing.T) {
 }
 
 func TestUnpackAndSaveZipFile(t *testing.T) {
+	skipUnlessIT(t, "MySQL, Redis, RabbitMQ and the gitignored ../../test_data fixtures")
 	miso.SetLogLevel("debug")
 	preTest(t)
 	fn := "file_123456"
@@ -412,6 +422,7 @@ func TestUnpackAndSaveZipFile(t *testing.T) {
 }
 
 func TestTriggerUnzipFilePipeline(t *testing.T) {
+	skipUnlessIT(t, "RabbitMQ and the gitignored ../../storage/file_1062109045440512875450 fixture")
 	rabbit.NewEventBus("testunzip")
 	miso.SetLogLevel("debug")
 	preTest(t)

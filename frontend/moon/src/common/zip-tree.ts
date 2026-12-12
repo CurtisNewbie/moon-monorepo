@@ -4,6 +4,8 @@ export interface ZipTreeNode {
   name: string;
   /** true for a folder, false for a file */
   dir: boolean;
+  /** files only: the entry's zero-based position in the archive's central directory */
+  index?: number;
   /** uncompressed bytes; files only */
   size?: number;
   /** ordered children; folders only */

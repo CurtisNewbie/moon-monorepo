@@ -253,6 +253,7 @@ func ApiGetFileInfo(inb *miso.Inbound, req FileInfoReq) (api.FstoreFile, error) 
 type DownloadFileReq struct {
 	FileId   string `form:"fileId" desc:"actual file_id of the file record"`
 	Filename string `form:"filename" desc:"the name that will be used when downloading the file"`
+	ZipIndex *int   `form:"zipIndex" desc:"zero-based central-directory index of the zip entry to download, absent to download the whole file"`
 }
 
 // Generate random file key for downloading or streaming the file.
@@ -260,6 +261,8 @@ type DownloadFileReq struct {
 //   - misoapi-http: GET /file/key
 //   - misoapi-desc: Generate temporary file key for downloading and streaming. This endpoint is expected
 //     to be called internally by another backend service that validates the ownership of the file properly.
+//     With zipIndex, the key is scoped to that one entry of the stored zip file and the whole archive is
+//     re-read to validate it before any key exists; the key's download name is the entry's basename.
 func ApiGenFileKey(inb *miso.Inbound, req DownloadFileReq) (string, error) {
 	rail := inb.Rail()
 	timer := metrics.GenFileKeyTimer()
@@ -268,6 +271,16 @@ func ApiGenFileKey(inb *miso.Inbound, req DownloadFileReq) (string, error) {
 	fileId := strings.TrimSpace(req.FileId)
 	if fileId == "" {
 		return "", fstore.ErrFileNotFound
+	}
+
+	if req.ZipIndex != nil {
+		k, re := fstore.RandZipEntryFileKey(rail, fileId, *req.ZipIndex)
+		if re != nil {
+			rail.Warnf("Failed to generate zip entry key, fileId: %v, zipIndex: %v, %v", fileId, *req.ZipIndex, re)
+			return "", re
+		}
+		rail.Infof("Generated random key %s for fileId %s, zipIndex: %v", k, fileId, *req.ZipIndex)
+		return k, nil
 	}
 
 	filename := req.Filename

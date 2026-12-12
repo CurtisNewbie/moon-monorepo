@@ -2416,7 +2416,7 @@ describe('MngFilesComponent zip tree preview', () => {
     expect(dialog.open).toHaveBeenCalledTimes(1);
     const [componentType, options] = dialog.open.calls.mostRecent().args;
     expect(componentType).toBe(ZipTreePreviewComponent);
-    expect(options.data).toEqual({ name: 'photos.zip', preview: PREVIEW });
+    expect(options.data).toEqual({ fileKey: 'zip-1', name: 'photos.zip', preview: PREVIEW });
     expect(options.width).toBe('min(720px, 95vw)');
     expect(options.maxWidth).toBe('95vw');
   });

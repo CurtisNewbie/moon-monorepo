@@ -1,6 +1,7 @@
 import { NestedTreeControl } from '@angular/cdk/tree';
 import { Component, Inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTreeNestedDataSource } from '@angular/material/tree';
 import { guessFileIconClz, resolveSize } from 'src/common/file';
 import {
@@ -9,9 +10,13 @@ import {
   ZIP_TREE_TRUNCATED_BY_DEPTH,
   ZIP_TREE_TRUNCATED_BY_ENTRIES,
 } from 'src/common/zip-tree';
+import { FileInfoService } from '../file-info.service';
+import { I18n } from '../i18n.service';
 
 /** What the manage-files page hands the dialog. */
 export interface ZipTreePreviewData {
+  /** the archive's file key, used to mint an entry's download token */
+  fileKey: string;
   /** the archive's file name, shown in the title */
   name: string;
   /** the tree the endpoint returned */
@@ -30,9 +35,15 @@ export class ZipTreePreviewComponent {
   treeControl = new NestedTreeControl<ZipTreeNode>((node) => node.children);
   dataSource = new MatTreeNestedDataSource<ZipTreeNode>();
 
+  /** the file entry the Download action acts on, if any */
+  selected: ZipTreeNode | null = null;
+
   constructor(
     public dialogRef: MatDialogRef<ZipTreePreviewComponent, void>,
-    @Inject(MAT_DIALOG_DATA) public data: ZipTreePreviewData
+    @Inject(MAT_DIALOG_DATA) public data: ZipTreePreviewData,
+    private fileService: FileInfoService,
+    private snackBar: MatSnackBar,
+    private i18n: I18n
   ) {
     // the response's root is a nameless folder; the archive's own top level is
     // what the user came to see
@@ -58,5 +69,55 @@ export class ZipTreePreviewComponent {
 
   hasReason(reason: string): boolean {
     return !!this.data.preview.truncatedReasons?.includes(reason);
+  }
+
+  isSelected(node: ZipTreeNode): boolean {
+    return this.selected === node;
+  }
+
+  /** One file at a time: picking the selected row again clears it. */
+  toggleSelection(node: ZipTreeNode): void {
+    if (node.dir) {
+      return;
+    }
+    this.selected = this.selected === node ? null : node;
+  }
+
+  onRowKeydown(event: KeyboardEvent, node: ZipTreeNode): void {
+    if (event.key !== 'Enter' && event.key !== ' ') {
+      return;
+    }
+    // Space would otherwise scroll the dialog's content
+    event.preventDefault();
+    this.toggleSelection(node);
+  }
+
+  /**
+   * Mint a key for the selected entry, then let the browser fetch it from the
+   * raw download URL. The archive stays untouched server-side.
+   */
+  downloadSelected(): void {
+    const node = this.selected;
+    if (!node || node.dir || node.index === undefined) {
+      return;
+    }
+
+    this.fileService.mintZipEntryToken(this.data.fileKey, node.index).subscribe({
+      next: (resp) => {
+        if (resp.error) {
+          this.snackBar.open(resp.msg, 'ok', { duration: 6000 });
+          return;
+        }
+        const key = encodeURIComponent(resp.data);
+        window.open(`fstore/file/raw?key=${key}`, '_parent');
+      },
+      error: () => {
+        this.snackBar.open(
+          this.i18n.trl('zip-tree-preview', 'downloadFailed'),
+          'ok',
+          { duration: 6000 }
+        );
+      },
+    });
   }
 }

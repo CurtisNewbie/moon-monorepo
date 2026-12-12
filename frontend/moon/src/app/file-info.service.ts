@@ -54,6 +54,20 @@ export class FileInfoService {
     );
   }
 
+  /**
+   * Mint a temporary key for one entry of a Zip file, addressed by its
+   * central-directory index. The key downloads exactly that entry.
+   */
+  public mintZipEntryToken(
+    fileKey: string,
+    index: number
+  ): Observable<Resp<string>> {
+    return this.http.post<Resp<string>>(`vfm/open/api/file/zip/entry/token`, {
+      fileKey,
+      index,
+    });
+  }
+
   public jumpToDownloadUrl(fileKey: string): void {
     this.generateFileTempToken(fileKey).subscribe({
       next: (resp) => {

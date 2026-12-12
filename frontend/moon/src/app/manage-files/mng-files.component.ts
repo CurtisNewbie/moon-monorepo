@@ -1668,7 +1668,7 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
         }
         this.dialog.open(ZipTreePreviewComponent, {
           ...dialogSize(720),
-          data: { name: fi.name, preview: resp.data },
+          data: { fileKey: fi.uuid, name: fi.name, preview: resp.data },
         });
       },
       error: (err) => {

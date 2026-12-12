@@ -287,6 +287,9 @@ export const enUSDict = {
     emptyTitle: "No entries",
     emptyHint: "This archive contains no files or folders.",
     toggleFolder: "Expand or collapse this folder",
+    selectEntry: "Select ${name} for download",
+    download: "Download",
+    downloadFailed: "Could not prepare the download, please try again.",
     close: "Close",
   },
   "dir-tree-nav": {
@@ -756,6 +759,9 @@ export const zhCNDict = {
     emptyTitle: "没有条目",
     emptyHint: "这个压缩包不包含任何文件或文件夹。",
     toggleFolder: "展开或收起文件夹",
+    selectEntry: "选择 ${name} 以下载",
+    download: "下载",
+    downloadFailed: "无法准备下载，请重试。",
     close: "关闭",
   },
   "dir-tree-nav": {

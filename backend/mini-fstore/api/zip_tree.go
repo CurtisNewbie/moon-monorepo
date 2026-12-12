@@ -32,11 +32,16 @@ type ZipTreeReq struct {
 }
 
 // ZipTreeNode is one node of a zip file's tree. A folder node has children; a
-// file node has an uncompressed size. An empty folder omits children, and a
-// zero-byte file omits size.
+// file node has an uncompressed size and the central-directory index of the
+// entry it represents. An empty folder omits children, and a zero-byte file
+// omits size.
 type ZipTreeNode struct {
-	Name     string         `json:"name" desc:"one path segment, empty for the root node only"`
-	Dir      bool           `json:"dir" desc:"true for a folder node, false for a file node"`
+	Name string `json:"name" desc:"one path segment, empty for the root node only"`
+	Dir  bool   `json:"dir" desc:"true for a folder node, false for a file node"`
+	// Index is the entry's zero-based position in the archive's central
+	// directory, in the order the archive lists it. It is a pointer so index 0
+	// is sent, and only file nodes carry one.
+	Index    *int           `json:"index,omitempty" desc:"file nodes only: zero-based central-directory position of the entry"`
 	Size     int64          `json:"size,omitempty" desc:"uncompressed size in bytes, files only"`
 	Children []*ZipTreeNode `json:"children,omitempty" desc:"ordered children, folders only"`
 }

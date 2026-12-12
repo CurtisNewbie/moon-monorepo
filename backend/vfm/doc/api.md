@@ -21,6 +21,7 @@
 - [POST /open/api/file/dir/zip](#post-openapifiledirzip)
 - [POST /open/api/file/unpack](#post-openapifileunpack)
 - [GET /open/api/file/zip/tree](#get-openapifileziptree)
+- [POST /open/api/file/zip/entry/token](#post-openapifilezipentrytoken)
 - [GET /open/api/file/token/qrcode](#get-openapifiletokenqrcode)
 - [GET /open/api/vfolder/brief/owned](#get-openapivfolderbriefowned)
 - [POST /open/api/vfolder/list](#post-openapivfolderlist)
@@ -1686,6 +1687,7 @@
       - "tree": (ZipTreeNode) root folder node, its name is empty
         - "name": (string) one path segment, empty for the root node only
         - "dir": (bool) true for a folder node, false for a file node
+        - "index": (*int) file nodes only: zero-based central-directory position of the entry
         - "size": (int64) uncompressed size in bytes, files only
         - "children": ([]*api.ZipTreeNode) ordered children, folders only
       - "truncated": (bool) true when a cap left nodes out
@@ -1708,6 +1710,7 @@
   type ZipTreeNode struct {
   	Name string `json:"name"`      // one path segment, empty for the root node only
   	Dir bool `json:"dir"`          // true for a folder node, false for a file node
+  	Index *int `json:"index,omitempty"` // file nodes only: zero-based central-directory position of the entry
   	Size int64 `json:"size,omitempty"` // uncompressed size in bytes, files only
   	Children []*ZipTreeNode `json:"children,omitempty"` // ordered children, folders only
   }
@@ -1746,6 +1749,7 @@
   export interface ZipTreeNode {
     name?: string;                 // one path segment, empty for the root node only
     dir?: boolean;                 // true for a folder node, false for a file node
+    index?: number;                // file nodes only: zero-based central-directory position of the entry
     size?: number;                 // uncompressed size in bytes, files only
     children?: ZipTreeNode[];      // ordered children, folders only
   }
@@ -1771,6 +1775,89 @@
             return;
           }
           let dat: ZipTreeResp = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /open/api/file/zip/entry/token
+
+- Description: User mint a temporary key that downloads one entry of a zip file, named after the entry's basename. The entry is identified by its central-directory index, as returned by the zip tree.
+- Bound to Resource: `"manage-files"`
+- JSON Request:
+    - "fileKey": (string) vfm file uuid of the zip file. Required.
+    - "index": (*int) zero-based central-directory index of the entry. Required.
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (string) response data
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:8086/open/api/file/zip/entry/token' \
+    -H 'Content-Type: application/json' \
+    -d '{"fileKey":"","index":0}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ZipEntryTokenReq struct {
+  	FileKey string `json:"fileKey"` // vfm file uuid of the zip file. Required.
+  	Index *int `json:"index"`      // zero-based central-directory index of the entry. Required.
+  }
+
+  // User mint a temporary key that downloads one entry of a zip file, named after the entry's basename. The entry is identified by its central-directory index, as returned by the zip tree.
+  func ApiGenZipEntryToken(rail miso.Rail, req ZipEntryTokenReq) (string, error) {
+  	var res miso.GnResp[string]
+  	err := miso.NewDynClient(rail, "/open/api/file/zip/entry/token", "vfm").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		return "", err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface ZipEntryTokenReq {
+    fileKey?: string;              // vfm file uuid of the zip file. Required.
+    index?: number;                // zero-based central-directory index of the entry. Required.
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: string;                 // response data
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  genZipEntryToken() {
+    let req: ZipEntryTokenReq | null = null;
+    this.http.post<any>(`/vfm/open/api/file/zip/entry/token`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: string = resp.data;
         },
         error: (err) => {
           console.log(err)

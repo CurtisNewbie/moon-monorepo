@@ -95,6 +95,9 @@ func ZeroByteRange() ByteRange {
 type CachedFile struct {
 	FileId string `json:"fileId"`
 	Name   string `json:"name"`
+	// ZipIndex is set only on an entry key: the central-directory position the
+	// key is scoped to.
+	ZipIndex *int `json:"zipIndex,omitempty"`
 }
 
 type PDelFileOp interface {
@@ -399,18 +402,23 @@ func FastCheckFileExists(rail miso.Rail, fileId string) error {
 
 // Create random file key for the file
 func RandFileKey(rail miso.Rail, name string, fileId string) (string, error) {
-	fk := randutil.ERand(30)
-	err := FastCheckFileExists(rail, fileId)
-	if err != nil {
+	if err := FastCheckFileExists(rail, fileId); err != nil {
 		return "", err
 	}
+	return randFileKey(rail, name, fileId, nil)
+}
 
-	sby, em := json.WriteJson(CachedFile{Name: name, FileId: fileId})
+// zipIndex is nil for a whole-file key.
+func randFileKey(rail miso.Rail, name string, fileId string, zipIndex *int) (string, error) {
+	fk := randutil.ERand(30)
+	sby, em := json.WriteJson(CachedFile{Name: name, FileId: fileId, ZipIndex: zipIndex})
 	if em != nil {
-		return "", fmt.Errorf("failed to marshal to CachedFile, %v", em)
+		return "", errs.Wrapf(em, "failed to marshal to CachedFile")
 	}
-	c := redis.GetRedis().Set(rail.Context(), "fstore:file:key:"+fk, string(sby), 30*time.Minute)
-	return fk, c.Err()
+	if err := redis.Set(rail, "fstore:file:key:"+fk, string(sby), 30*time.Minute); err != nil {
+		return "", errs.Wrapf(err, "failed to cache the generated file key")
+	}
+	return fk, nil
 }
 
 // Refresh file key's expiration
@@ -483,15 +491,20 @@ func streamContentType(name string) string {
 func StreamFileKey(rail miso.Rail, w http.ResponseWriter, r *http.Request, fileKey string) error {
 	ok, cachedFile := ResolveFileKey(rail, fileKey)
 	if !ok {
-		return ErrFileNotFound
+		return ErrFileNotFound.New()
 	}
 
 	ff, err := findDFile(cachedFile.FileId)
 	if err != nil {
-		return ErrFileNotFound
+		return ErrFileNotFound.WithInternalMsg("findDFile failed, fileId: %v, %v", cachedFile.FileId, err)
 	}
 	if ff.IsDeleted() {
-		return ErrFileDeleted
+		return ErrFileDeleted.New()
+	}
+
+	// an entry key addresses decompressed bytes, so range serving has no meaning
+	if cachedFile.ZipIndex != nil {
+		return errs.ErrIllegalArgument.WithInternalMsg("fileKey %v is scoped to zip entry %v", fileKey, *cachedFile.ZipIndex)
 	}
 
 	if e := RefreshFileKeyExp(rail, fileKey); e != nil {
@@ -505,7 +518,7 @@ func StreamFileKey(rail miso.Rail, w http.ResponseWriter, r *http.Request, fileK
 func DownloadFileKey(rail miso.Rail, w http.ResponseWriter, fileKey string) error {
 	ok, cachedFile := ResolveFileKey(rail, fileKey)
 	if !ok {
-		return ErrFileNotFound
+		return ErrFileNotFound.New()
 	}
 
 	dname := cachedFile.Name
@@ -513,10 +526,15 @@ func DownloadFileKey(rail miso.Rail, w http.ResponseWriter, fileKey string) erro
 
 	ff, err := findDFile(cachedFile.FileId)
 	if err != nil {
-		return ErrFileNotFound
+		return ErrFileNotFound.WithInternalMsg("findDFile failed, fileId: %v, %v", cachedFile.FileId, err)
 	}
 	if ff.IsDeleted() {
-		return ErrFileDeleted
+		return ErrFileDeleted.New()
+	}
+
+	// an entry key serves only that entry, decompressed
+	if cachedFile.ZipIndex != nil {
+		return downloadZipEntryKey(w, ff, *cachedFile.ZipIndex)
 	}
 
 	if inclName {
