@@ -11,10 +11,8 @@ const (
 )
 
 const (
-	// ZipTreeTruncatedByDepth marks a preview whose depth limit left entries out.
 	ZipTreeTruncatedByDepth = "depth"
 
-	// ZipTreeTruncatedByEntries marks a preview whose node limit left entries out.
 	ZipTreeTruncatedByEntries = "entries"
 )
 

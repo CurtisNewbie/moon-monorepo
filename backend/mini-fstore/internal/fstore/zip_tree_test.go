@@ -397,6 +397,16 @@ func TestBuildZipTree(t *testing.T) {
 			), 4),
 		},
 		{
+			name: "a name made only of separators adds nothing",
+			entries: []zipTreeEntry{
+				{Name: "///", Size: 1},
+				{Name: "a.txt", Size: 2},
+			},
+			want: zipTreeResp(zipDirNode("",
+				zipFileNode("a.txt", 1, 2),
+			), 1),
+		},
+		{
 			name:    "empty archive",
 			entries: nil,
 			want:    zipTreeResp(zipDirNode(""), 0),

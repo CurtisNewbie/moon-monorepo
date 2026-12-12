@@ -244,6 +244,13 @@ func TestZipEntryDownloadRefusesFolder(t *testing.T) {
 	assertMisoErrCode(t, err, api.ZipEntryNotFound)
 }
 
+func TestZipEntryDownloadRefusesEntryWithoutAName(t *testing.T) {
+	p := writeZipEntryFixture(t, []zipEntryFixture{{Name: "", Body: []byte("x")}})
+
+	_, err := openZipEntryDownload(p, 0, "")
+	assertMisoErrCode(t, err, api.ZipEntryNotFound)
+}
+
 func TestZipEntryDownloadRefusesOutOfRangeIndex(t *testing.T) {
 	p := zipEntryFixturePath(t)
 

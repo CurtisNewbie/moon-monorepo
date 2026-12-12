@@ -11,14 +11,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// zipTreeEntry is one archive entry as read from the zip central directory.
 type zipTreeEntry struct {
 	// Index is the entry's zero-based position in the central directory.
-	Index int
-	Name  string
-	Dir   bool
-	Size  int64
-	// Encrypted reports whether the entry's content is password-protected.
+	Index     int
+	Name      string
+	Dir       bool
+	Size      int64
 	Encrypted bool
 }
 
@@ -39,8 +37,6 @@ func ZipTree(rail miso.Rail, db *gorm.DB, fileId string, maxDepth, maxEntries in
 	return readZipTree(f.StoragePath(), maxDepth, maxEntries)
 }
 
-// readZipTree reads path's zip central directory and builds its tree. The caps
-// fall back to the server defaults when non-positive.
 func readZipTree(path string, maxDepth, maxEntries int) (api.ZipTreeResp, error) {
 	r, err := zip.OpenReader(path)
 	if err != nil {
@@ -51,10 +47,8 @@ func readZipTree(path string, maxDepth, maxEntries int) (api.ZipTreeResp, error)
 
 	b := newZipTreeBuilder(maxDepth, maxEntries)
 	for i, f := range r.File {
-		// the entry is a directory when its file info says so, or when its name
-		// ends with a separator, so a zip packed on Windows counts the same as
-		// one packed elsewhere. The range position is the entry's central
-		// directory index, and entries the caps leave out still consume theirs.
+		// a trailing separator marks a directory too, so a zip packed on
+		// Windows counts the same as one packed elsewhere
 		entry := zipTreeEntry{
 			Index:     i,
 			Name:      f.Name,
@@ -62,7 +56,6 @@ func readZipTree(path string, maxDepth, maxEntries int) (api.ZipTreeResp, error)
 			Size:      int64(f.UncompressedSize64),
 			Encrypted: f.IsEncrypted(),
 		}
-		// the cap is reached: stop the scan, the rest are left out
 		if b.add(entry) {
 			break
 		}
@@ -71,16 +64,12 @@ func readZipTree(path string, maxDepth, maxEntries int) (api.ZipTreeResp, error)
 }
 
 type zipTreeBuilder struct {
-	root *api.ZipTreeNode
-	// folders indexes every folder node by its normalized path, so inferred
-	// parents and repeated directory entries merge into one node
+	root    *api.ZipTreeNode
 	folders map[string]*api.ZipTreeNode
 
 	maxDepth   int
 	maxEntries int
-	// included counts the nodes created, root excluded: file nodes, explicit
-	// folder nodes and inferred folders all count once
-	included int
+	included   int
 
 	truncatedByDepth   bool
 	truncatedByEntries bool
@@ -101,16 +90,11 @@ func newZipTreeBuilder(maxDepth, maxEntries int) *zipTreeBuilder {
 	}
 }
 
-// add represents one archive entry in the tree. It returns true when the node
-// cap left nodes out, which means the scan should stop.
 func (b *zipTreeBuilder) add(e zipTreeEntry) bool {
 	segments := zipPathSegments(e.Name)
-	// a name made only of separators carries no path segment
 	if len(segments) == 0 {
 		return false
 	}
-	// the depth check comes before any node is created, so an over-deep entry
-	// leaves the tree untouched and does not stop the scan
 	if len(segments) > b.maxDepth {
 		b.truncatedByDepth = true
 		return false
@@ -126,7 +110,6 @@ func (b *zipTreeBuilder) add(e zipTreeEntry) bool {
 	if !ok {
 		return true
 	}
-	// the file node counts like every other node
 	if b.included >= b.maxEntries {
 		b.truncatedByEntries = true
 		return true
@@ -142,10 +125,6 @@ func (b *zipTreeBuilder) add(e zipTreeEntry) bool {
 	return false
 }
 
-// ensureFolders creates the folder chain for segments, merging into folders
-// that already exist, and returns the deepest folder. An empty chain returns
-// the root. It reports false when the node cap stopped it: the folder that
-// would exceed the cap is not created and the scan should stop.
 func (b *zipTreeBuilder) ensureFolders(segments []string) (*api.ZipTreeNode, bool) {
 	node := b.root
 	key := ""
@@ -188,16 +167,12 @@ func (b *zipTreeBuilder) result() api.ZipTreeResp {
 	}
 }
 
-// zipPathSegments splits an entry name on both separators, dropping leading,
-// trailing and repeated separators. Every other character is kept as text.
 func zipPathSegments(name string) []string {
 	return strings.FieldsFunc(name, func(r rune) bool {
 		return r == '/' || r == '\\'
 	})
 }
 
-// sortZipTreeChildren orders every folder's children: folders first, then
-// files, each group case-insensitive by name. Equal names keep archive order.
 func sortZipTreeChildren(n *api.ZipTreeNode) {
 	if !n.Dir {
 		return

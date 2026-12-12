@@ -25,7 +25,6 @@ const winzipAESExtraID = 0x9901
 // entry's ZipCrypto header carries the DOS time's high byte, not the CRC's.
 const zipDataDescriptorFlag = 0x8
 
-// zipEntryEncryption is how a stored entry's data is protected.
 type zipEntryEncryption int
 
 const (
@@ -34,8 +33,6 @@ const (
 	zipEntryAES
 )
 
-// zipEntryEncryptionOf reads the entry's encryption flag and looks for the
-// WinZip AES extra field: an encrypted entry without it is ZipCrypto.
 func zipEntryEncryptionOf(entry *zip.File) zipEntryEncryption {
 	if !entry.IsEncrypted() {
 		return zipEntryPlain
@@ -46,7 +43,6 @@ func zipEntryEncryptionOf(entry *zip.File) zipEntryEncryption {
 	return zipEntryZipCrypto
 }
 
-// hasWinZipAESExtra walks the entry's extra fields looking for the AES one.
 func hasWinZipAESExtra(extra []byte) bool {
 	for len(extra) >= 4 {
 		id := binary.LittleEndian.Uint16(extra[0:2])
@@ -99,7 +95,6 @@ func (c *zipCryptoCipher) magicByte() byte {
 	return byte((t * (t ^ 1)) >> 8)
 }
 
-// decrypt decrypts p in place.
 func (c *zipCryptoCipher) decrypt(p []byte) {
 	for i, v := range p {
 		plain := v ^ c.magicByte()
@@ -108,8 +103,6 @@ func (c *zipCryptoCipher) decrypt(p []byte) {
 	}
 }
 
-// zipCryptoReader decrypts the entry's body as it is read, so a download never
-// holds more than the read buffer.
 type zipCryptoReader struct {
 	src    io.Reader
 	cipher zipCryptoCipher
@@ -121,10 +114,6 @@ func (z *zipCryptoReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// newZipCryptoBody decrypts the entry's 12-byte header and compares its check
-// byte, then returns the rest of the ciphertext as a streaming decryptor. A
-// mismatched check byte means the password does not open the entry, and the
-// body is never touched.
 func newZipCryptoBody(ciphertext io.Reader, password string, check byte) (io.Reader, error) {
 	cipher := newZipCryptoCipher(password)
 
@@ -140,8 +129,6 @@ func newZipCryptoBody(ciphertext io.Reader, password string, check byte) (io.Rea
 	return &zipCryptoReader{src: ciphertext, cipher: cipher}, nil
 }
 
-// zipCRCCheck verifies the entry's CRC-32 once the stream ends, so a stream that
-// decrypted to the wrong bytes ends with an error instead of a saved file.
 type zipCRCCheck struct {
 	r    io.Reader
 	sum  hash.Hash32
