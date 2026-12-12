@@ -111,9 +111,9 @@ export class ZipTreePreviewComponent {
   }
 
   /**
-   * A plain entry mints a key and downloads in its own tab. An encrypted one
-   * asks for the password first: the prompt's Download does the mint, so the
-   * tab still opens on that click and Cancel opens nothing.
+   * A plain entry mints a key and downloads in this page. An encrypted one
+   * asks for the password first; the prompt's Download does the mint, so a
+   * refusal leaves the page where it is.
    */
   downloadSelected(): void {
     const node = this.selected;
@@ -163,50 +163,36 @@ export class ZipTreePreviewComponent {
   }
 
   /**
-   * Mint a key for the entry, then let the browser fetch it from the raw
-   * download URL in the tab opened on the click. The caller owns where a
-   * refusal is reported; the prompt closes itself when it is still open.
+   * Mint a key for the entry, then navigate this page to the raw download URL.
+   * The response is an attachment, so the browser saves it and stays on the
+   * page; a refusal reports through onFailure and nothing navigates.
    */
   private mintEntry(
     node: ZipTreeNode,
     onFailure: (msg: string) => void,
     password?: string
   ): void {
-    // the tab opens on the click itself, so the popup blocker does not see a
-    // window opened after an async round trip
-    const tab = window.open('', '_blank');
-
     this.fileService
       .mintZipEntryToken(this.data.fileKey, node.index, password)
       .subscribe({
         next: (resp) => {
           this.minting = false;
           if (resp.error) {
-            this.closeDownloadTab(tab);
             onFailure(resp.msg);
             return;
           }
           if (this.promptOpen) {
             this.closePasswordPrompt();
           }
-          const url = `fstore/file/raw?key=${encodeURIComponent(resp.data)}`;
-          if (tab) {
-            tab.location.href = url;
-            return;
-          }
-          window.open(url, '_blank');
+          window.open(
+            `fstore/file/raw?key=${encodeURIComponent(resp.data)}`,
+            '_parent'
+          );
         },
         error: () => {
           this.minting = false;
-          this.closeDownloadTab(tab);
           onFailure(this.i18n.trl('zip-tree-preview', 'downloadFailed'));
         },
       });
-  }
-
-  private closeDownloadTab(tab: Window): void {
-    if (tab) {
-      tab.close();
-    }
   }
 }
