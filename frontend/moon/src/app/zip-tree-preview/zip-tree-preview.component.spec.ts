@@ -1,12 +1,15 @@
 import { CommonModule } from '@angular/common';
+import { A11yModule } from '@angular/cdk/a11y';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatTreeModule } from '@angular/material/tree';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
+import { Resp } from 'src/common/resp';
 import {
   ZipTreePreview,
   ZipTreeNode,
@@ -25,8 +28,17 @@ function folder(name: string, children: ZipTreeNode[] = []): ZipTreeNode {
   return { name, dir: true, children };
 }
 
-function file(name: string, size: number, index = 0): ZipTreeNode {
-  return { name, dir: false, index, size };
+function file(
+  name: string,
+  size: number,
+  index = 0,
+  encrypted = false
+): ZipTreeNode {
+  const node: ZipTreeNode = { name, dir: false, index, size };
+  if (encrypted) {
+    node.encrypted = true;
+  }
+  return node;
 }
 
 function preview(
@@ -63,8 +75,11 @@ describe('ZipTreePreviewComponent', () => {
       declarations: [ZipTreePreviewComponent, TrlPipe],
       imports: [
         CommonModule,
+        A11yModule,
         NoopAnimationsModule,
         MatButtonModule,
+        MatDialogModule,
+        MatInputModule,
         MatTooltipModule,
         MatTreeModule,
       ],
@@ -152,6 +167,48 @@ describe('ZipTreePreviewComponent', () => {
   function pressKey(row: HTMLElement, key: string): void {
     nodeOf(row).dispatchEvent(new KeyboardEvent('keydown', { key }));
     fixture.detectChanges();
+  }
+
+  function prompt(): HTMLElement {
+    return fixture.nativeElement.querySelector(
+      '.zip-password-prompt'
+    ) as HTMLElement;
+  }
+
+  function passwordInput(): HTMLInputElement {
+    return fixture.nativeElement.querySelector(
+      '.zip-password-prompt input'
+    ) as HTMLInputElement;
+  }
+
+  function typePassword(value: string): void {
+    const input = passwordInput();
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  function confirmButton(): HTMLButtonElement {
+    return fixture.nativeElement.querySelector(
+      'button.zip-password-confirm'
+    ) as HTMLButtonElement;
+  }
+
+  function cancelButton(): HTMLButtonElement {
+    return fixture.nativeElement.querySelector(
+      'button.zip-password-cancel'
+    ) as HTMLButtonElement;
+  }
+
+  /** Select the row and click Download, then let the prompt render. */
+  function askPasswordFor(name: string): void {
+    rowNamed(name).click();
+    fixture.detectChanges();
+    downloadButton().click();
+    fixture.detectChanges();
+  }
+
+  function tabStub(): { location: { href: string }; close: jasmine.Spy } {
+    return { location: { href: '' }, close: jasmine.createSpy('close') };
   }
 
   it('shows each top-level folder and file by name', () => {
@@ -426,7 +483,13 @@ describe('ZipTreePreviewComponent', () => {
     downloadButton().click();
 
     expect(openSpy.calls.first().args).toEqual(['', '_blank']);
-    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith('zip-1', 6);
+    // a plain row carries no password; the request body is asserted in
+    // file-info.service.spec.ts
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      6,
+      undefined
+    );
     expect(tab.location.href).toBe('fstore/file/raw?key=token%2F1');
     expect(tab.close).not.toHaveBeenCalled();
   });
@@ -491,7 +554,11 @@ describe('ZipTreePreviewComponent', () => {
     fixture.detectChanges();
     downloadButton().click();
 
-    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith('zip-1', 2);
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      2,
+      undefined
+    );
     expect(isSelected(first)).toBeTrue();
     expect(isSelected(second)).toBeFalse();
 
@@ -499,8 +566,300 @@ describe('ZipTreePreviewComponent', () => {
     fixture.detectChanges();
     downloadButton().click();
 
-    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith('zip-1', 9);
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      9,
+      undefined
+    );
     expect(isSelected(second)).toBeTrue();
     expect(isSelected(first)).toBeFalse();
+  });
+
+  it('marks an encrypted entry with a labelled lock and nothing else', () => {
+    open({
+      name: 'mixed.zip',
+      preview: preview([
+        folder('album', [file('inside.txt', 1, 2)]),
+        file('secret.txt', 10, 0, true),
+        file('plain.txt', 10, 1),
+      ]),
+    });
+
+    const lock = rowNamed('secret.txt').querySelector(
+      '.zip-tree-lock'
+    ) as HTMLElement;
+    expect(lock).not.toBeNull();
+    expect(lock.getAttribute('aria-label')).toBe('encryptedEntry');
+    expect(lock.querySelector('i.bi-lock-fill')).not.toBeNull();
+    expect(rowNamed('plain.txt').querySelector('.zip-tree-lock')).toBeNull();
+    expect(rowNamed('album').querySelector('.zip-tree-lock')).toBeNull();
+    expect(rowNamed('inside.txt').querySelector('.zip-tree-lock')).toBeNull();
+  });
+
+  it('keeps an encrypted row selectable', () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 3, true)]),
+    });
+
+    rowNamed('secret.txt').click();
+    fixture.detectChanges();
+
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+    expect(downloadButton().disabled).toBeFalse();
+  });
+
+  it('asks for the password on an encrypted row instead of opening a tab', () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 3, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+
+    expect(prompt()).not.toBeNull();
+    expect(passwordInput().type).toBe('password');
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(fileService.mintZipEntryToken).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+  });
+
+  it('focuses the password field when the prompt opens', async () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 3, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(passwordInput());
+  });
+
+  it('downloads a plain row with no prompt', () => {
+    const tab = tabStub();
+    openSpy.and.returnValue(tab as unknown as Window);
+    open({
+      name: 'photos.zip',
+      preview: preview([file('readme.txt', 2048, 6)]),
+    });
+
+    rowNamed('readme.txt').click();
+    fixture.detectChanges();
+    downloadButton().click();
+    fixture.detectChanges();
+
+    expect(prompt()).toBeNull();
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      6,
+      undefined
+    );
+    expect(tab.location.href).toBe('fstore/file/raw?key=entry-token');
+  });
+
+  it('sends the typed password and opens the raw download in the tab on success', () => {
+    const tab = tabStub();
+    openSpy.and.returnValue(tab as unknown as Window);
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+    typePassword('s3cret');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    expect(openSpy.calls.first().args).toEqual(['', '_blank']);
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      6,
+      's3cret'
+    );
+    expect(tab.location.href).toBe('fstore/file/raw?key=entry-token');
+    expect(tab.close).not.toHaveBeenCalled();
+    expect(prompt()).toBeNull();
+  });
+
+  it('clears the field as the request is handed off and navigates the tab only after a successful mint', () => {
+    const tab = tabStub();
+    openSpy.and.returnValue(tab as unknown as Window);
+    const minting = new Subject<Resp<string>>();
+    fileService.mintZipEntryToken.and.returnValue(minting.asObservable());
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+    typePassword('s3cret');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    // handed off: the field is wiped while the mint is still in flight
+    expect(passwordInput().value).toBe('');
+    expect(tab.location.href).toBe('');
+
+    minting.next({ error: false, msg: '', data: 'entry-token' });
+    fixture.detectChanges();
+
+    expect(tab.location.href).toBe('fstore/file/raw?key=entry-token');
+  });
+
+  it('sends one request when Enter is pressed twice while the mint is in flight', () => {
+    const tab = tabStub();
+    openSpy.and.returnValue(tab as unknown as Window);
+    const pendingMint = new Subject<Resp<string>>();
+    fileService.mintZipEntryToken.and.returnValue(pendingMint.asObservable());
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    const pressEnter = (): void => {
+      passwordInput().dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+      );
+      fixture.detectChanges();
+    };
+
+    askPasswordFor('secret.txt');
+    typePassword('s3cret');
+    pressEnter();
+    pressEnter();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledTimes(1);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(confirmButton().disabled).toBeTrue();
+
+    pendingMint.next({ error: false, msg: '', data: 'entry-token' });
+    fixture.detectChanges();
+
+    expect(tab.location.href).toBe('fstore/file/raw?key=entry-token');
+  });
+
+  it('shows a refused mint in the prompt, closes the tab and retries with the selection kept', () => {
+    const tab = tabStub();
+    openSpy.and.returnValue(tab as unknown as Window);
+    fileService.mintZipEntryToken.and.returnValue(
+      of({ error: true, msg: 'ZIP_ENTRY_BAD_PASSWORD', data: null })
+    );
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+    typePassword('wrong');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    expect(tab.close).toHaveBeenCalled();
+    expect(tab.location.href).toBe('');
+    expect(prompt()).not.toBeNull();
+    expect(prompt().textContent).toContain('ZIP_ENTRY_BAD_PASSWORD');
+    expect(passwordInput().value).toBe('');
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+
+    // the retry happens in the same prompt, from an empty field
+    typePassword('right');
+    confirmButton().click();
+    expect(fileService.mintZipEntryToken.calls.mostRecent().args).toEqual([
+      'zip-1',
+      6,
+      'right',
+    ]);
+  });
+
+  it('sends no password for an empty field and shows the refusal in the prompt', () => {
+    const tab = tabStub();
+    openSpy.and.returnValue(tab as unknown as Window);
+    fileService.mintZipEntryToken.and.returnValue(
+      of({ error: true, msg: 'ZIP_ENTRY_PASSWORD_REQUIRED', data: null })
+    );
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    // an empty field still mints; the service drops the empty password from
+    // the request body, so the server answers password-required
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith('zip-1', 6, '');
+    expect(tab.close).toHaveBeenCalled();
+    expect(prompt().textContent).toContain('ZIP_ENTRY_PASSWORD_REQUIRED');
+    expect(snackBar.open).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed mint request in the prompt rather than the snackbar', () => {
+    const tab = tabStub();
+    openSpy.and.returnValue(tab as unknown as Window);
+    fileService.mintZipEntryToken.and.returnValue(
+      throwError(new Error('mint failed'))
+    );
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+    typePassword('s3cret');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    expect(tab.close).toHaveBeenCalled();
+    expect(prompt().textContent).toContain('downloadFailed');
+    expect(snackBar.open).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+  });
+
+  it('cancels a prompt with no request and no tab, and reopens it empty', () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+    typePassword('typed');
+    cancelButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(prompt()).toBeNull();
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+
+    downloadButton().click();
+    fixture.detectChanges();
+
+    expect(passwordInput().value).toBe('');
+  });
+
+  it('closes the prompt and wipes the field on Escape, and reopens it empty', () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+    typePassword('typed');
+    passwordInput().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+    fixture.detectChanges();
+
+    expect(prompt()).toBeNull();
+    expect(fileService.mintZipEntryToken).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+
+    downloadButton().click();
+    fixture.detectChanges();
+
+    expect(passwordInput().value).toBe('');
   });
 });

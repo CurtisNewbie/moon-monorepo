@@ -1,25 +1,50 @@
 package fstore
 
 import (
-	"archive/zip"
+	"compress/flate"
+	"errors"
+	"hash/crc32"
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/curtisnewbie/mini-fstore/api"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/yeka/zip"
 )
 
-// zipAESMethod is the WinZip AES compression method. archive/zip refuses it at
-// Open, but it is checked with the encryption flag so both answer the same way.
+// zipAESMethod is the WinZip AES compression method. yeka/zip reads it from the
+// entry's AES extra and replaces it with the original method, so it survives as
+// the entry's method only when the reader could not parse that extra.
 const zipAESMethod = 99
+
+// errZipEntryCannotBeOpened is the refusal for an entry whose data cannot be
+// opened under its compression method. Callers add the internal detail.
+func errZipEntryCannotBeOpened() *errs.MisoErr {
+	return errs.NewErrfCode(api.IllegalFormat, "Zip entry cannot be opened")
+}
+
+// zipArchive is one opened archive: the central directory read by yeka/zip and
+// the file it was read from, which also addresses entry data directly.
+type zipArchive struct {
+	file    *os.File
+	entries *zip.Reader
+}
+
+func (a *zipArchive) Close() error {
+	return a.file.Close()
+}
 
 // zipEntryDownload is one opened central-directory entry of a stored archive.
 type zipEntryDownload struct { // Name is the basename the browser should save the entry as.
 	Name string
+
+	// Encrypted is true when the stored entry is password-protected.
+	Encrypted bool
 
 	body       io.Reader
 	entryClose io.Closer
@@ -37,31 +62,32 @@ func (z *zipEntryDownload) Close() error {
 }
 
 // openZipEntryDownload reads the archive's central directory and opens the
-// entry at index, decompressing nothing yet. An index that names no entry, a
-// folder entry, or an entry without a path segment is refused with
-// ZIP_ENTRY_NOT_FOUND. An encrypted entry is refused with ZIP_ENTRY_ENCRYPTED.
-// An archive that cannot be read, or an entry that cannot be opened under its
-// compression method, is refused with ILLEGAL_FORMAT.
+// entry at index. An index that names no entry, a folder entry, or an entry
+// without a path segment is refused with ZIP_ENTRY_NOT_FOUND. An entry whose
+// AES extra the reader cannot parse is refused with ZIP_ENTRY_ENCRYPTED. An
+// encrypted entry is refused with ZIP_ENTRY_PASSWORD_REQUIRED without a
+// password, and with ZIP_ENTRY_BAD_PASSWORD when the password does not open it.
+// A plain entry ignores the password. An archive that cannot be read, or an
+// entry that cannot be opened under its compression method, is refused with
+// ILLEGAL_FORMAT.
 //
-// Opening and closing is the whole validation the mint needs: archive/zip
-// reports an unsupported method from Open, before any byte is read.
-func openZipEntryDownload(path string, index int) (*zipEntryDownload, error) {
-	r, err := zip.OpenReader(path)
+// The password is proven while opening — by the ZipCrypto header's check byte or
+// by AES's key verification — before any body byte and before any key exists.
+// Nothing of the entry is read beyond that, so the returned body streams.
+func openZipEntryDownload(path string, index int, password string) (*zipEntryDownload, error) {
+	archive, err := openZipArchive(path)
 	if err != nil {
-		return nil, errs.NewErrfCode(api.IllegalFormat, "Zip file cannot be read").
-			WithInternalMsg("failed to open zip file, path: %v, %v", path, err)
-	}
-
-	entry, err := zipEntryAt(r, index)
-	if err != nil {
-		r.Close()
 		return nil, err
 	}
 
-	// archive/zip does not decrypt; it would hand ciphertext to the inflater for
-	// a deflated entry and stream the ciphertext for a stored one
-	if entry.Flags&0x1 != 0 || entry.Method == zipAESMethod {
-		r.Close()
+	entry, err := zipEntryAt(archive.entries, index)
+	if err != nil {
+		archive.Close()
+		return nil, err
+	}
+
+	if entry.Method == zipAESMethod {
+		archive.Close()
 		return nil, api.ErrZipEntryEncrypted.New()
 	}
 
@@ -69,29 +95,129 @@ func openZipEntryDownload(path string, index int) (*zipEntryDownload, error) {
 	if name == "" {
 		// an entry made only of separators has no node in the preview and no
 		// downloadable name
-		r.Close()
+		archive.Close()
 		return nil, api.ErrZipEntryNotFound.New()
 	}
 
-	body, err := entry.Open()
+	body, entryClose, err := openZipEntryBody(archive, entry, password)
 	if err != nil {
-		r.Close()
-		return nil, errs.NewErrfCode(api.IllegalFormat, "Zip entry cannot be opened").
-			WithInternalMsg("failed to open zip entry, path: %v, index: %v, name: %v, %v", path, index, entry.Name, err)
+		archive.Close()
+		return nil, err
 	}
-
 	return &zipEntryDownload{
 		Name:       name,
+		Encrypted:  entry.IsEncrypted(),
 		body:       body,
-		entryClose: body,
-		zipClose:   r,
+		entryClose: entryClose,
+		zipClose:   archive,
 	}, nil
+}
+
+// openZipEntryBody opens the entry's decompressed bytes, refusing a password
+// that does not open it. It returns the reader to stream, and the closer that
+// releases what the reader holds.
+func openZipEntryBody(archive *zipArchive, entry *zip.File, password string) (io.Reader, io.Closer, error) {
+	encryption := zipEntryEncryptionOf(entry)
+	if encryption != zipEntryPlain && password == "" {
+		return nil, nil, api.ErrZipEntryPasswordRequired.New()
+	}
+
+	switch encryption {
+	case zipEntryAES:
+		// yeka/zip decrypts AES entries as a stream and verifies the password
+		// verifier while opening
+		entry.SetPassword(password)
+		body, err := entry.Open()
+		if err != nil {
+			if errors.Is(err, zip.ErrPassword) {
+				return nil, nil, api.ErrZipEntryBadPassword.
+					WithInternalMsg("failed to open encrypted zip entry, name: %v, %v", entry.Name, err)
+			}
+			return nil, nil, errZipEntryCannotBeOpened().
+				WithInternalMsg("failed to open zip entry, name: %v, %v", entry.Name, err)
+		}
+		return body, body, nil
+
+	case zipEntryZipCrypto:
+		// yeka/zip's ZipCrypto path reads the whole entry into memory and never
+		// checks the header, so this path is ours and streams
+		return openZipCryptoEntryBody(archive, entry, password)
+	}
+
+	// a plain entry ignores the password
+	body, err := entry.Open()
+	if err != nil {
+		return nil, nil, errZipEntryCannotBeOpened().
+			WithInternalMsg("failed to open zip entry, name: %v, %v", entry.Name, err)
+	}
+	return body, body, nil
+}
+
+// openZipCryptoEntryBody decrypts, decompresses and CRC-checks a ZipCrypto entry
+// as it is read. The entry's ciphertext is addressed from the archive file: the
+// 12-byte header carries the password check, and the rest decrypts through the
+// entry's decompressor without ever holding the entry.
+func openZipCryptoEntryBody(archive *zipArchive, entry *zip.File, password string) (io.Reader, io.Closer, error) {
+	offset, err := entry.DataOffset()
+	if err != nil {
+		return nil, nil, errs.NewErrfCode(api.IllegalFormat, "Zip entry cannot be read").
+			WithInternalMsg("failed to read the entry's data offset, name: %v, %v", entry.Name, err)
+	}
+	if entry.CompressedSize64 < zipCryptoHeaderLen {
+		return nil, nil, errs.NewErrfCode(api.IllegalFormat, "Zip entry cannot be read").
+			WithInternalMsg("zipcrypto entry is shorter than its header, name: %v, compressed size: %v", entry.Name, entry.CompressedSize64)
+	}
+
+	plain, err := newZipCryptoBody(
+		io.NewSectionReader(archive.file, offset, int64(entry.CompressedSize64)),
+		password,
+		zipCryptoCheckByte(entry),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var body io.Reader = plain
+	var decompressor io.Closer
+	switch entry.Method {
+	case zip.Store:
+	case zip.Deflate:
+		fr := flate.NewReader(plain)
+		body, decompressor = fr, fr
+	default:
+		return nil, nil, errZipEntryCannotBeOpened().
+			WithInternalMsg("unsupported compression method for a zipcrypto entry, name: %v, method: %v", entry.Name, entry.Method)
+	}
+
+	return &zipCRCCheck{r: body, sum: crc32.NewIEEE(), want: entry.CRC32}, decompressor, nil
+}
+
+// openZipArchive opens the archive file and reads its central directory.
+func openZipArchive(path string) (*zipArchive, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, errs.NewErrfCode(api.IllegalFormat, "Zip file cannot be read").
+			WithInternalMsg("failed to open zip file, path: %v, %v", path, err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, errs.NewErrfCode(api.IllegalFormat, "Zip file cannot be read").
+			WithInternalMsg("failed to stat zip file, path: %v, %v", path, err)
+	}
+	entries, err := zip.NewReader(f, fi.Size())
+	if err != nil {
+		f.Close()
+		return nil, errs.NewErrfCode(api.IllegalFormat, "Zip file cannot be read").
+			WithInternalMsg("failed to read zip file's central directory, path: %v, %v", path, err)
+	}
+	return &zipArchive{file: f, entries: entries}, nil
 }
 
 // zipEntryAt returns the entry at index. The folder check matches the tree
 // builder: an entry is a folder when its file info says so, or when its name
 // ends with a separator.
-func zipEntryAt(r *zip.ReadCloser, index int) (*zip.File, error) {
+func zipEntryAt(r *zip.Reader, index int) (*zip.File, error) {
 	if index < 0 || index >= len(r.File) {
 		return nil, api.ErrZipEntryNotFound.New()
 	}
@@ -118,10 +244,13 @@ func zipEntryBaseName(name string) string {
 //
 // The archive is re-read and the index is validated before any key exists: an
 // out-of-range, folder or nameless entry is refused with ZIP_ENTRY_NOT_FOUND, an
-// unreadable archive or an entry that cannot be opened with ILLEGAL_FORMAT. A
+// unreadable archive or an entry that cannot be opened with ILLEGAL_FORMAT. An
+// encrypted entry is refused with ZIP_ENTRY_PASSWORD_REQUIRED when password is
+// empty, and with ZIP_ENTRY_BAD_PASSWORD when password does not open it. A
 // missing or deleted file is refused with FILE_NOT_FOUND. The key payload carries
-// the entry's central-directory index and its basename.
-func RandZipEntryFileKey(rail miso.Rail, fileId string, index int) (string, error) {
+// the entry's central-directory index, its basename, and the password only when
+// the entry must be decrypted.
+func RandZipEntryFileKey(rail miso.Rail, fileId string, index int, password api.ZipPassword) (string, error) {
 	df, err := findDFile(fileId)
 	if err != nil {
 		return "", ErrFileNotFound.WithInternalMsg("findDFile failed, fileId: %v, %v", fileId, err)
@@ -130,18 +259,23 @@ func RandZipEntryFileKey(rail miso.Rail, fileId string, index int) (string, erro
 		return "", ErrFileNotFound.WithInternalMsg("file is logically deleted, fileId: %v", fileId)
 	}
 
-	entry, err := openZipEntryDownload(df.StoragePath(), index)
+	entry, err := openZipEntryDownload(df.StoragePath(), index, string(password))
 	if err != nil {
 		return "", err
 	}
 	defer entry.Close()
 
-	return randFileKey(rail, entry.Name, fileId, &index)
+	var keyPassword api.ZipPassword // a plain entry keeps no password
+	if entry.Encrypted {
+		keyPassword = password
+	}
+	return randFileKey(rail, entry.Name, fileId, &index, keyPassword)
 }
 
-// downloadZipEntryKey streams the entry the key is scoped to.
-func downloadZipEntryKey(w http.ResponseWriter, ff DFile, index int) error {
-	entry, err := openZipEntryDownload(ff.StoragePath(), index)
+// downloadZipEntryKey streams the entry the key is scoped to, decrypting it with
+// the password the key carries.
+func downloadZipEntryKey(w http.ResponseWriter, ff DFile, index int, password string) error {
+	entry, err := openZipEntryDownload(ff.StoragePath(), index, password)
 	if err != nil {
 		return err
 	}

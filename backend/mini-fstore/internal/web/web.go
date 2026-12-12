@@ -12,6 +12,7 @@ import (
 	"github.com/curtisnewbie/mini-fstore/internal/config"
 	"github.com/curtisnewbie/mini-fstore/internal/fstore"
 	"github.com/curtisnewbie/mini-fstore/internal/metrics"
+	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/mysql"
 	"github.com/curtisnewbie/miso/middleware/redis"
 	"github.com/curtisnewbie/miso/middleware/user-vault/auth"
@@ -256,35 +257,65 @@ type DownloadFileReq struct {
 	ZipIndex *int   `form:"zipIndex" desc:"zero-based central-directory index of the zip entry to download, absent to download the whole file"`
 }
 
+// DownloadZipEntryKeyReq is the POST form body of /file/key. The password
+// travels here rather than in a query so it reaches no URL and no request log:
+// the framework logs every client URL and every JSON body, and masks this field
+// when a request is formatted.
+type DownloadZipEntryKeyReq struct {
+	FileId   string          `form:"fileId" desc:"actual file_id of the file record"`
+	ZipIndex *int            `form:"zipIndex" desc:"zero-based central-directory index of the zip entry to download"`
+	Password api.ZipPassword `form:"password" desc:"the archive's password, required when the entry is encrypted"`
+}
+
 // Generate random file key for downloading or streaming the file.
 //
 //   - misoapi-http: GET /file/key
 //   - misoapi-desc: Generate temporary file key for downloading and streaming. This endpoint is expected
 //     to be called internally by another backend service that validates the ownership of the file properly.
 //     With zipIndex, the key is scoped to that one entry of the stored zip file and the whole archive is
-//     re-read to validate it before any key exists; the key's download name is the entry's basename.
+//     re-read to validate it before any key exists; the key's download name is the entry's basename. A
+//     password never travels in this endpoint's URL.
 func ApiGenFileKey(inb *miso.Inbound, req DownloadFileReq) (string, error) {
-	rail := inb.Rail()
+	return genFileKey(inb.Rail(), req.FileId, req.Filename, req.ZipIndex, "")
+}
+
+// Generate a temporary file key for one zip entry, with the archive's password
+// in the form body.
+//
+//   - misoapi-http: POST /file/key
+//   - misoapi-desc: Generate temporary file key for one entry of a stored zip file. The archive's password
+//     travels in the form body, never in the URL, because /file/key's URL is logged while a form body is not.
+//     zipIndex is required: this endpoint mints entry keys only. The key expires in thirty minutes.
+func ApiGenZipEntryFileKey(inb *miso.Inbound, req DownloadZipEntryKeyReq) (string, error) {
+	if req.ZipIndex == nil {
+		return "", errs.ErrIllegalArgument.WithInternalMsg("POST /file/key requires zipIndex, fileId: %v", req.FileId)
+	}
+	return genFileKey(inb.Rail(), req.FileId, "", req.ZipIndex, req.Password)
+}
+
+// genFileKey mints a whole-file key or, with zipIndex, a key scoped to that one
+// entry. password is empty for a key that must not decrypt. It is never logged:
+// every line here names the file key, fileId and index only.
+func genFileKey(rail miso.Rail, fileId string, filename string, zipIndex *int, password api.ZipPassword) (string, error) {
 	timer := metrics.GenFileKeyTimer()
 	defer timer.ObserveDuration()
 
-	fileId := strings.TrimSpace(req.FileId)
+	fileId = strings.TrimSpace(fileId)
 	if fileId == "" {
-		return "", fstore.ErrFileNotFound
+		return "", fstore.ErrFileNotFound.New()
 	}
 
-	if req.ZipIndex != nil {
-		k, re := fstore.RandZipEntryFileKey(rail, fileId, *req.ZipIndex)
+	if zipIndex != nil {
+		k, re := fstore.RandZipEntryFileKey(rail, fileId, *zipIndex, password)
 		if re != nil {
-			rail.Warnf("Failed to generate zip entry key, fileId: %v, zipIndex: %v, %v", fileId, *req.ZipIndex, re)
+			rail.Warnf("Failed to generate zip entry key, fileId: %v, zipIndex: %v, %v", fileId, *zipIndex, re)
 			return "", re
 		}
-		rail.Infof("Generated random key %s for fileId %s, zipIndex: %v", k, fileId, *req.ZipIndex)
+		rail.Infof("Generated random key %s for fileId %s, zipIndex: %v", k, fileId, *zipIndex)
 		return k, nil
 	}
 
-	filename := req.Filename
-	unescaped, err := url.QueryUnescape(req.Filename)
+	unescaped, err := url.QueryUnescape(filename)
 	if err == nil {
 		filename = unescaped
 	}

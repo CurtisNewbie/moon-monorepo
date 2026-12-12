@@ -15,12 +15,17 @@ type ZipEntryTokenReq struct {
 	// The entry's zero-based position in the archive's central directory, as
 	// returned by the zip tree.
 	Index *int `json:"index" valid:"notNil:index is required" desc:"zero-based central-directory index of the entry"`
+
+	// The archive's password, required only when the entry is encrypted. It is
+	// forwarded to mini-fstore and never echoed, logged or stored. ZipPassword
+	// prints *** wherever this request is formatted.
+	Password fstore.ZipPassword `json:"password" desc:"the archive's password, required when the entry is encrypted"`
 }
 
 // zipEntryTokenDeps is the handler seam: the mini-fstore mint is replaced with a
 // fake in tests.
 type zipEntryTokenDeps struct {
-	mintKey func(rail miso.Rail, fileId string, index int) (string, error)
+	mintKey func(rail miso.Rail, fileId string, index int, password fstore.ZipPassword) (string, error)
 }
 
 func defaultZipEntryTokenDeps() zipEntryTokenDeps {
@@ -49,7 +54,7 @@ func GenZipEntryTkn(rail miso.Rail, db *gorm.DB, req ZipEntryTokenReq, user flow
 		return "", errs.NewErrf("File cannot be downloaded, please contact system administrator")
 	}
 
-	key, err := newZipEntryTokenDeps().mintKey(rail, f.FstoreFileId, *req.Index)
+	key, err := newZipEntryTokenDeps().mintKey(rail, f.FstoreFileId, *req.Index, req.Password)
 	if err != nil {
 		// keep mini-fstore's refusal code on the way to the caller
 		rail.Warnf("Failed to mint zip entry key, fileKey: %v, index: %v, %v", req.FileKey, *req.Index, err)

@@ -3,6 +3,7 @@ package fstore
 import (
 	"archive/zip"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/curtisnewbie/mini-fstore/api"
 	"github.com/curtisnewbie/miso/errs"
+	yeka "github.com/yeka/zip"
 )
 
 func zipDirNode(name string, children ...*api.ZipTreeNode) *api.ZipTreeNode {
@@ -22,6 +24,12 @@ func zipDirNode(name string, children ...*api.ZipTreeNode) *api.ZipTreeNode {
 
 func zipFileNode(name string, index int, size int64) *api.ZipTreeNode {
 	return &api.ZipTreeNode{Name: name, Index: &index, Size: size}
+}
+
+func zipEncryptedFileNode(name string, index int, size int64) *api.ZipTreeNode {
+	n := zipFileNode(name, index, size)
+	n.Encrypted = true
+	return n
 }
 
 func zipTreeResp(root *api.ZipTreeNode, included int, reasons ...string) api.ZipTreeResp {
@@ -64,10 +72,14 @@ func renderZipTree(n *api.ZipTreeNode) string {
 				walk(c, depth+1)
 			}
 		} else {
+			mark := ""
+			if n.Encrypted {
+				mark = " encrypted"
+			}
 			if n.Index != nil {
-				fmt.Fprintf(&sb, "%s#%d (%d)\n", n.Name, *n.Index, n.Size)
+				fmt.Fprintf(&sb, "%s#%d (%d)%s\n", n.Name, *n.Index, n.Size, mark)
 			} else {
-				fmt.Fprintf(&sb, "%s (no index, %d)\n", n.Name, n.Size)
+				fmt.Fprintf(&sb, "%s (no index, %d)%s\n", n.Name, n.Size, mark)
 			}
 		}
 	}
@@ -369,6 +381,22 @@ func TestBuildZipTree(t *testing.T) {
 			), 2, api.ZipTreeTruncatedByEntries),
 		},
 		{
+			name: "encrypted entries are marked, plain entries and folders are not",
+			entries: []zipTreeEntry{
+				{Name: "plain.txt", Size: 1},
+				{Name: "secret.txt", Size: 2, Encrypted: true},
+				{Name: "docs/", Dir: true, Encrypted: true},
+				{Name: "docs/a.txt", Size: 3},
+			},
+			want: zipTreeResp(zipDirNode("",
+				zipDirNode("docs",
+					zipFileNode("a.txt", 3, 3),
+				),
+				zipFileNode("plain.txt", 0, 1),
+				zipEncryptedFileNode("secret.txt", 1, 2),
+			), 4),
+		},
+		{
 			name:    "empty archive",
 			entries: nil,
 			want:    zipTreeResp(zipDirNode(""), 0),
@@ -544,6 +572,22 @@ func TestReadZipTree(t *testing.T) {
 		), 3))
 	})
 
+	t.Run("encrypted entries are marked", func(t *testing.T) {
+		p := writeEncryptedTestZip(t)
+
+		got, err := readZipTree(p, 0, 0)
+		if err != nil {
+			t.Fatalf("readZipTree returned error, %v", err)
+		}
+
+		assertZipTreeResp(t, got, zipTreeResp(zipDirNode("",
+			zipDirNode("dir"),
+			zipEncryptedFileNode("aes.txt", 3, 3),
+			zipFileNode("plain.txt", 0, 5),
+			zipEncryptedFileNode("secret.txt", 1, 6),
+		), 4))
+	})
+
 	t.Run("non-zip file", func(t *testing.T) {
 		p := writeTestFile(t, "not a zip archive, just bytes")
 
@@ -635,6 +679,46 @@ func writeTestZipWithDirMode(t *testing.T, dirName string, entries []testZipEntr
 			t.Fatalf("failed to write zip entry %q, %v", e.Name, err)
 		}
 	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("failed to close test zip writer, %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("failed to close test zip, %v", err)
+	}
+	return p
+}
+
+// writeEncryptedTestZip writes a real archive that mixes a plain entry, a
+// ZipCrypto entry, an AES-256 entry and a folder, so the encryption mark is
+// read from a real central directory.
+func writeEncryptedTestZip(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "encrypted.zip")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatalf("failed to create test zip, %v", err)
+	}
+	zw := yeka.NewWriter(f)
+	mustWrite := func(w io.Writer, body []byte) {
+		t.Helper()
+		if body == nil {
+			return
+		}
+		if _, err := w.Write(body); err != nil {
+			t.Fatalf("failed to write zip entry, %v", err)
+		}
+	}
+	create := func(w io.Writer, err error) io.Writer {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("failed to create zip entry, %v", err)
+		}
+		return w
+	}
+	mustWrite(create(zw.Create("plain.txt")), []byte("plain"))
+	mustWrite(create(zw.Encrypt("secret.txt", "pw", yeka.StandardEncryption)), []byte("secret"))
+	mustWrite(create(zw.Create("dir/")), nil)
+	mustWrite(create(zw.Encrypt("aes.txt", "pw", yeka.AES256Encryption)), []byte("aes"))
 	if err := zw.Close(); err != nil {
 		t.Fatalf("failed to close test zip writer, %v", err)
 	}

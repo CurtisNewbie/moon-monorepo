@@ -41,9 +41,13 @@ type ZipTreeNode struct {
 	// Index is the entry's zero-based position in the archive's central
 	// directory, in the order the archive lists it. It is a pointer so index 0
 	// is sent, and only file nodes carry one.
-	Index    *int           `json:"index,omitempty" desc:"file nodes only: zero-based central-directory position of the entry"`
-	Size     int64          `json:"size,omitempty" desc:"uncompressed size in bytes, files only"`
-	Children []*ZipTreeNode `json:"children,omitempty" desc:"ordered children, folders only"`
+	Index *int `json:"index,omitempty" desc:"file nodes only: zero-based central-directory position of the entry"`
+	// Encrypted is set on a file node whose content is password-protected,
+	// by ZipCrypto or WinZip AES. The entry's name and size stay readable
+	// without the password; only its content needs one.
+	Encrypted bool           `json:"encrypted,omitempty" desc:"file nodes only: true when the entry's content is password-protected"`
+	Size      int64          `json:"size,omitempty" desc:"uncompressed size in bytes, files only"`
+	Children  []*ZipTreeNode `json:"children,omitempty" desc:"ordered children, folders only"`
 }
 
 type ZipTreeResp struct {

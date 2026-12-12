@@ -10,4 +10,7 @@ const (
 	ZipEntryNotFound     = "ZIP_ENTRY_NOT_FOUND"
 	ZipEntryEncrypted    = "ZIP_ENTRY_ENCRYPTED"
 	InvalidAuthorization = "INVALID_AUTHORIZATION"
+
+	ZipEntryPasswordRequired = "ZIP_ENTRY_PASSWORD_REQUIRED"
+	ZipEntryBadPassword      = "ZIP_ENTRY_BAD_PASSWORD"
 )

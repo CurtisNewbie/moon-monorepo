@@ -1688,6 +1688,7 @@
         - "name": (string) one path segment, empty for the root node only
         - "dir": (bool) true for a folder node, false for a file node
         - "index": (*int) file nodes only: zero-based central-directory position of the entry
+        - "encrypted": (bool) file nodes only: true when the entry's content is password-protected
         - "size": (int64) uncompressed size in bytes, files only
         - "children": ([]*api.ZipTreeNode) ordered children, folders only
       - "truncated": (bool) true when a cap left nodes out
@@ -1711,6 +1712,7 @@
   	Name string `json:"name"`      // one path segment, empty for the root node only
   	Dir bool `json:"dir"`          // true for a folder node, false for a file node
   	Index *int `json:"index,omitempty"` // file nodes only: zero-based central-directory position of the entry
+  	Encrypted bool `json:"encrypted,omitempty"` // file nodes only: true when the entry's content is password-protected
   	Size int64 `json:"size,omitempty"` // uncompressed size in bytes, files only
   	Children []*ZipTreeNode `json:"children,omitempty"` // ordered children, folders only
   }
@@ -1750,6 +1752,7 @@
     name?: string;                 // one path segment, empty for the root node only
     dir?: boolean;                 // true for a folder node, false for a file node
     index?: number;                // file nodes only: zero-based central-directory position of the entry
+    encrypted?: boolean;           // file nodes only: true when the entry's content is password-protected
     size?: number;                 // uncompressed size in bytes, files only
     children?: ZipTreeNode[];      // ordered children, folders only
   }
@@ -1791,6 +1794,7 @@
 - JSON Request:
     - "fileKey": (string) vfm file uuid of the zip file. Required.
     - "index": (*int) zero-based central-directory index of the entry. Required.
+    - "password": (ZipPassword) the archive's password, required when the entry is encrypted
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -1800,7 +1804,7 @@
   ```sh
   curl -X POST 'http://localhost:8086/open/api/file/zip/entry/token' \
     -H 'Content-Type: application/json' \
-    -d '{"fileKey":"","index":0}'
+    -d '{"fileKey":"","index":0,"password":null}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -1808,6 +1812,7 @@
   type ZipEntryTokenReq struct {
   	FileKey string `json:"fileKey"` // vfm file uuid of the zip file. Required.
   	Index *int `json:"index"`      // zero-based central-directory index of the entry. Required.
+  	Password ZipPassword `json:"password"` // the archive's password, required when the entry is encrypted
   }
 
   // User mint a temporary key that downloads one entry of a zip file, named after the entry's basename. The entry is identified by its central-directory index, as returned by the zip tree.
@@ -1828,6 +1833,7 @@
   export interface ZipEntryTokenReq {
     fileKey?: string;              // vfm file uuid of the zip file. Required.
     index?: number;                // zero-based central-directory index of the entry. Required.
+    password?: ZipPassword;        // the archive's password, required when the entry is encrypted
   }
 
   export interface Resp {

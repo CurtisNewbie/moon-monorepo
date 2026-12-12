@@ -1,13 +1,13 @@
 package fstore
 
 import (
-	"archive/zip"
 	"sort"
 	"strings"
 
 	"github.com/curtisnewbie/mini-fstore/api"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/yeka/zip"
 	"gorm.io/gorm"
 )
 
@@ -18,6 +18,8 @@ type zipTreeEntry struct {
 	Name  string
 	Dir   bool
 	Size  int64
+	// Encrypted reports whether the entry's content is password-protected.
+	Encrypted bool
 }
 
 // ZipTree returns the folder and file tree of a stored zip file.
@@ -54,10 +56,11 @@ func readZipTree(path string, maxDepth, maxEntries int) (api.ZipTreeResp, error)
 		// one packed elsewhere. The range position is the entry's central
 		// directory index, and entries the caps leave out still consume theirs.
 		entry := zipTreeEntry{
-			Index: i,
-			Name:  f.Name,
-			Dir:   f.FileInfo().IsDir() || strings.HasSuffix(f.Name, "\\"),
-			Size:  int64(f.UncompressedSize64),
+			Index:     i,
+			Name:      f.Name,
+			Dir:       f.FileInfo().IsDir() || strings.HasSuffix(f.Name, "\\"),
+			Size:      int64(f.UncompressedSize64),
+			Encrypted: f.IsEncrypted(),
 		}
 		// the cap is reached: stop the scan, the rest are left out
 		if b.add(entry) {
@@ -130,9 +133,10 @@ func (b *zipTreeBuilder) add(e zipTreeEntry) bool {
 	}
 	idx := e.Index
 	parent.Children = append(parent.Children, &api.ZipTreeNode{
-		Name:  segments[last],
-		Index: &idx,
-		Size:  e.Size,
+		Name:      segments[last],
+		Index:     &idx,
+		Size:      e.Size,
+		Encrypted: e.Encrypted,
 	})
 	b.included++
 	return false

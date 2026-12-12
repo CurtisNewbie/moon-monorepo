@@ -15,7 +15,19 @@ var (
 	ErrIllegalFormat     = errs.NewErrfCode(IllegalFormat, "Illegal format")
 	ErrZipEntryNotFound  = errs.NewErrfCode(ZipEntryNotFound, "No such zip entry")
 	ErrZipEntryEncrypted = errs.NewErrfCode(ZipEntryEncrypted, "Zip entry is encrypted and cannot be downloaded")
+
+	ErrZipEntryPasswordRequired = errs.NewErrfCode(ZipEntryPasswordRequired, "Zip entry password is required")
+	ErrZipEntryBadPassword      = errs.NewErrfCode(ZipEntryBadPassword, "Zip entry password is incorrect")
 )
+
+// ZipPassword is a zip entry's password, masked wherever a request is formatted
+// or rendered. A request printed with %+v shows *** instead of the value, and so
+// does one encoded as JSON; the plaintext is read with string(zp).
+type ZipPassword string
+
+func (ZipPassword) String() string { return "***" }
+
+func (ZipPassword) MarshalJSON() ([]byte, error) { return []byte(`"***"`), nil }
 
 func FetchFileInfo(rail miso.Rail, req FetchFileInfoReq) (FstoreFile, error) {
 	var r miso.GnResp[FstoreFile]
@@ -51,14 +63,26 @@ func GenTempFileKey(rail miso.Rail, fileId string, filename string) (string, err
 
 // GenZipEntryFileKey generates a temporary key scoped to one entry of a stored
 // zip file, identified by its central-directory index. The response error, when
-// present, keeps mini-fstore's code (ZIP_ENTRY_NOT_FOUND, ILLEGAL_FORMAT,
+// present, keeps mini-fstore's code (ZIP_ENTRY_NOT_FOUND, ZIP_ENTRY_ENCRYPTED,
+// ZIP_ENTRY_PASSWORD_REQUIRED, ZIP_ENTRY_BAD_PASSWORD, ILLEGAL_FORMAT,
 // FILE_NOT_FOUND).
-func GenZipEntryFileKey(rail miso.Rail, fileId string, index int) (string, error) {
+//
+// The key is always minted by the POST form, whose body carries the password
+// only when there is one: the framework logs every client URL and every JSON
+// body, so the urlencoded body is the one shape that keeps the password out of
+// the log.
+func GenZipEntryFileKey(rail miso.Rail, fileId string, index int, password ZipPassword) (string, error) {
+	form := url.Values{
+		"fileId":   {fileId},
+		"zipIndex": {strconv.Itoa(index)},
+	}
+	if password != "" {
+		form.Set("password", string(password))
+	}
+
 	var r miso.GnResp[string]
 	err := miso.NewDynClient(rail, "/file/key", "fstore").
-		AddQuery("fileId", fileId).
-		AddQuery("zipIndex", strconv.Itoa(index)).
-		Get().
+		PostForm(form).
 		Json(&r)
 	if err != nil {
 		return "", err

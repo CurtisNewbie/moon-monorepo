@@ -8,6 +8,7 @@
 - [PUT /file](#put-file)
 - [GET /file/info](#get-fileinfo)
 - [GET /file/key](#get-filekey)
+- [POST /file/key](#post-filekey)
 - [POST /file/bundle/key](#post-filebundlekey)
 - [GET /file/direct](#get-filedirect)
 - [DELETE /file](#delete-file)
@@ -358,7 +359,7 @@
 
 ## GET /file/key
 
-- Description: Generate temporary file key for downloading and streaming. This endpoint is expected to be called internally by another backend service that validates the ownership of the file properly. With zipIndex, the key is scoped to that one entry of the stored zip file and the whole archive is re-read to validate it before any key exists; the key's download name is the entry's basename.
+- Description: Generate temporary file key for downloading and streaming. This endpoint is expected to be called internally by another backend service that validates the ownership of the file properly. With zipIndex, the key is scoped to that one entry of the stored zip file and the whole archive is re-read to validate it before any key exists; the key's download name is the entry's basename. A password never travels in this endpoint's URL.
 - Query Parameter:
   - "fileId": actual file_id of the file record
   - "filename": the name that will be used when downloading the file
@@ -375,7 +376,7 @@
 
 - Miso HTTP Client (experimental, demo may not work):
   ```go
-  // Generate temporary file key for downloading and streaming. This endpoint is expected to be called internally by another backend service that validates the ownership of the file properly. With zipIndex, the key is scoped to that one entry of the stored zip file and the whole archive is re-read to validate it before any key exists; the key's download name is the entry's basename.
+  // Generate temporary file key for downloading and streaming. This endpoint is expected to be called internally by another backend service that validates the ownership of the file properly. With zipIndex, the key is scoped to that one entry of the stored zip file and the whole archive is re-read to validate it before any key exists; the key's download name is the entry's basename. A password never travels in this endpoint's URL.
   func ApiGenFileKey(rail miso.Rail, fileId string, filename string, zipIndex string) (string, error) {
   	var res miso.GnResp[string]
   	err := miso.NewDynClient(rail, "/file/key", "fstore").
@@ -416,6 +417,89 @@
     let filename: any | null = null;
     let zipIndex: any | null = null;
     this.http.get<any>(`/fstore/file/key?fileId=${fileId}&filename=${filename}&zipIndex=${zipIndex}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: string = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /file/key
+
+- Description: Generate temporary file key for one entry of a stored zip file. The archive's password travels in the form body, never in the URL, because /file/key's URL is logged while a form body is not. zipIndex is required: this endpoint mints entry keys only. The key expires in thirty minutes.
+- Query Parameter:
+  - "fileId": actual file_id of the file record
+  - "zipIndex": zero-based central-directory index of the zip entry to download
+  - "password": the archive's password, required when the entry is encrypted
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (string) response data
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:8084/file/key?fileId=&zipIndex=&password='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type DownloadZipEntryKeyReq struct {
+  }
+
+  // Generate temporary file key for one entry of a stored zip file. The archive's password travels in the form body, never in the URL, because /file/key's URL is logged while a form body is not. zipIndex is required: this endpoint mints entry keys only. The key expires in thirty minutes.
+  func ApiGenZipEntryFileKey(rail miso.Rail, req DownloadZipEntryKeyReq, fileId string, zipIndex string, password string) (string, error) {
+  	var res miso.GnResp[string]
+  	err := miso.NewDynClient(rail, "/file/key", "fstore").
+  		AddQuery("fileId", fileId).
+  		AddQuery("zipIndex", zipIndex).
+  		AddQuery("password", password).
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		return "", err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface DownloadZipEntryKeyReq {
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: string;                 // response data
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  genZipEntryFileKey() {
+    let fileId: any | null = null;
+    let zipIndex: any | null = null;
+    let password: any | null = null;
+    let req: DownloadZipEntryKeyReq | null = null;
+    this.http.post<any>(`/fstore/file/key?fileId=${fileId}&zipIndex=${zipIndex}&password=${password}`, req)
       .subscribe({
         next: (resp) => {
           if (resp.error) {
@@ -744,6 +828,7 @@
         - "name": (string) one path segment, empty for the root node only
         - "dir": (bool) true for a folder node, false for a file node
         - "index": (*int) file nodes only: zero-based central-directory position of the entry
+        - "encrypted": (bool) file nodes only: true when the entry's content is password-protected
         - "size": (int64) uncompressed size in bytes, files only
         - "children": ([]*api.ZipTreeNode) ordered children, folders only
       - "truncated": (bool) true when a cap left nodes out
@@ -775,6 +860,7 @@
   	Name string `json:"name"`      // one path segment, empty for the root node only
   	Dir bool `json:"dir"`          // true for a folder node, false for a file node
   	Index *int `json:"index,omitempty"` // file nodes only: zero-based central-directory position of the entry
+  	Encrypted bool `json:"encrypted,omitempty"` // file nodes only: true when the entry's content is password-protected
   	Size int64 `json:"size,omitempty"` // uncompressed size in bytes, files only
   	Children []*ZipTreeNode `json:"children,omitempty"` // ordered children, folders only
   }
@@ -819,6 +905,7 @@
     name?: string;                 // one path segment, empty for the root node only
     dir?: boolean;                 // true for a folder node, false for a file node
     index?: number;                // file nodes only: zero-based central-directory position of the entry
+    encrypted?: boolean;           // file nodes only: true when the entry's content is password-protected
     size?: number;                 // uncompressed size in bytes, files only
     children?: ZipTreeNode[];      // ordered children, folders only
   }

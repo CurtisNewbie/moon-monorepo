@@ -6,6 +6,11 @@ export interface ZipTreeNode {
   dir: boolean;
   /** files only: the entry's zero-based position in the archive's central directory */
   index?: number;
+  /**
+   * files only: true when the entry is password-protected (ZipCrypto or AES).
+   * Read from the central directory; never present on folders or plain entries.
+   */
+  encrypted?: boolean;
   /** uncompressed bytes; files only */
   size?: number;
   /** ordered children; folders only */

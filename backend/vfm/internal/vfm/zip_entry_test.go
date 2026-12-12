@@ -5,7 +5,10 @@ package vfm
 // handler.
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	fstore "github.com/curtisnewbie/mini-fstore/api"
@@ -17,8 +20,9 @@ import (
 )
 
 type zipEntryTokenMint struct {
-	FileId string
-	Index  int
+	FileId   string
+	Index    int
+	Password fstore.ZipPassword
 }
 
 type zipEntryTokenFake struct {
@@ -29,8 +33,8 @@ type zipEntryTokenFake struct {
 
 func (f *zipEntryTokenFake) deps() zipEntryTokenDeps {
 	return zipEntryTokenDeps{
-		mintKey: func(_ miso.Rail, fileId string, index int) (string, error) {
-			f.mints = append(f.mints, zipEntryTokenMint{FileId: fileId, Index: index})
+		mintKey: func(_ miso.Rail, fileId string, index int, password fstore.ZipPassword) (string, error) {
+			f.mints = append(f.mints, zipEntryTokenMint{FileId: fileId, Index: index, Password: password})
 			if f.err != nil {
 				return "", f.err
 			}
@@ -41,10 +45,15 @@ func (f *zipEntryTokenFake) deps() zipEntryTokenDeps {
 
 func callZipEntryTokenHandler(t *testing.T, db *gorm.DB, fileKey string, index int, user flow.User, fake *zipEntryTokenFake) (string, error) {
 	t.Helper()
+	return callZipEntryTokenHandlerWithPassword(t, db, fileKey, index, "", user, fake)
+}
+
+func callZipEntryTokenHandlerWithPassword(t *testing.T, db *gorm.DB, fileKey string, index int, password fstore.ZipPassword, user flow.User, fake *zipEntryTokenFake) (string, error) {
+	t.Helper()
 	old := newZipEntryTokenDeps
 	newZipEntryTokenDeps = fake.deps
 	t.Cleanup(func() { newZipEntryTokenDeps = old })
-	return ApiGenZipEntryToken(miso.EmptyRail(), db, ZipEntryTokenReq{FileKey: fileKey, Index: &index}, user)
+	return ApiGenZipEntryToken(miso.EmptyRail(), db, ZipEntryTokenReq{FileKey: fileKey, Index: &index, Password: password}, user)
 }
 
 // grantContainingVFolder makes userNo a granted user of a vfolder that holds
@@ -214,6 +223,9 @@ func TestZipEntryTokenSurfacesMiniFstoreRefusals(t *testing.T) {
 		{name: "illegal format", err: fstore.ErrIllegalFormat, code: fstore.IllegalFormat},
 		{name: "file not found", err: fstore.ErrFileNotFound, code: fstore.FileNotFound},
 		{name: "file deleted", err: fstore.ErrFileDeleted, code: fstore.FileDeleted},
+		{name: "encrypted", err: fstore.ErrZipEntryEncrypted, code: fstore.ZipEntryEncrypted},
+		{name: "password required", err: fstore.ErrZipEntryPasswordRequired, code: fstore.ZipEntryPasswordRequired},
+		{name: "bad password", err: fstore.ErrZipEntryBadPassword, code: fstore.ZipEntryBadPassword},
 	}
 
 	db := testMySQLConn(t)
@@ -246,6 +258,74 @@ func TestZipEntryTokenRefusesMissingIndex(t *testing.T) {
 	assertZipEntryErrCode(t, err, errs.ErrCodeIllegalArgument)
 	if len(fake.mints) != 0 {
 		t.Fatalf("expected no mint without an index, got %d", len(fake.mints))
+	}
+}
+
+func TestZipEntryTokenPassesPasswordToMiniFstore(t *testing.T) {
+	db := testMySQLConn(t)
+	user := testUser()
+	fileKey := insertZipPreviewRow(t, db, user.UserNo, FileTypeFile, "fs-entry-password", 0)
+	fake := &zipEntryTokenFake{key: "ek-password"}
+
+	key, err := callZipEntryTokenHandlerWithPassword(t, db, fileKey, 4, "hunter2", user, fake)
+	if err != nil {
+		t.Fatalf("a password mint was refused, %v", err)
+	}
+	if key != "ek-password" {
+		t.Fatalf("key = %q, want %q", key, "ek-password")
+	}
+	if strings.Contains(key, "hunter2") {
+		t.Fatalf("response echoes the password: %q", key)
+	}
+	if len(fake.mints) != 1 {
+		t.Fatalf("expected 1 mint, got %d", len(fake.mints))
+	}
+	if fake.mints[0].Password != fstore.ZipPassword("hunter2") {
+		t.Fatalf("mint password = %q, want the request's password", fake.mints[0].Password)
+	}
+	if fake.mints[0].Index != 4 {
+		t.Fatalf("mint index = %d, want 4", fake.mints[0].Index)
+	}
+}
+
+func TestZipEntryTokenMintsWithoutPassword(t *testing.T) {
+	db := testMySQLConn(t)
+	user := testUser()
+	fileKey := insertZipPreviewRow(t, db, user.UserNo, FileTypeFile, "fs-entry-plain", 0)
+	fake := &zipEntryTokenFake{key: "ek-plain"}
+
+	if _, err := callZipEntryTokenHandler(t, db, fileKey, 1, user, fake); err != nil {
+		t.Fatalf("a passwordless mint was refused, %v", err)
+	}
+	if len(fake.mints) != 1 {
+		t.Fatalf("expected 1 mint, got %d", len(fake.mints))
+	}
+	if fake.mints[0].Password != "" {
+		t.Fatalf("mint password = %q, want none", fake.mints[0].Password)
+	}
+}
+
+func TestZipEntryTokenReqMasksPassword(t *testing.T) {
+	index := 0
+	req := ZipEntryTokenReq{FileKey: "file-1", Index: &index, Password: "hunter2"}
+
+	got := fmt.Sprintf("%+v", req)
+	if strings.Contains(got, "hunter2") {
+		t.Fatalf("formatted request leaks the password: %v", got)
+	}
+	if !strings.Contains(got, "***") {
+		t.Fatalf("formatted request does not mask the password: %v", got)
+	}
+
+	rendered, err := json.Marshal(req)
+	if err != nil {
+		t.Fatalf("failed to marshal the request, %v", err)
+	}
+	if strings.Contains(string(rendered), "hunter2") {
+		t.Fatalf("rendered request leaks the password: %s", rendered)
+	}
+	if !strings.Contains(string(rendered), `"password":"***"`) {
+		t.Fatalf("rendered request does not mask the password: %s", rendered)
 	}
 }
 

@@ -110,7 +110,7 @@ func patchZipMethod(t *testing.T, path string, method uint16) {
 // serveZipEntry opens the indexed entry and streams it into a recorder.
 func serveZipEntry(t *testing.T, path string, index int) (string, *httptest.ResponseRecorder, []byte) {
 	t.Helper()
-	z, err := openZipEntryDownload(path, index)
+	z, err := openZipEntryDownload(path, index, "")
 	if err != nil {
 		t.Fatalf("openZipEntryDownload(index=%d) returned error, %v", index, err)
 	}
@@ -237,18 +237,10 @@ func patchZipEncrypted(t *testing.T, path string) {
 	}
 }
 
-func TestZipEntryDownloadRefusesEncrypted(t *testing.T) {
-	p := writeZipEntryFixture(t, []zipEntryFixture{{Name: "note.md", Body: []byte("hello hello hello")}})
-	patchZipEncrypted(t, p)
-
-	_, err := openZipEntryDownload(p, 0)
-	assertMisoErrCode(t, err, api.ZipEntryEncrypted)
-}
-
 func TestZipEntryDownloadRefusesFolder(t *testing.T) {
 	p := zipEntryFixturePath(t)
 
-	_, err := openZipEntryDownload(p, 0)
+	_, err := openZipEntryDownload(p, 0, "")
 	assertMisoErrCode(t, err, api.ZipEntryNotFound)
 }
 
@@ -256,7 +248,7 @@ func TestZipEntryDownloadRefusesOutOfRangeIndex(t *testing.T) {
 	p := zipEntryFixturePath(t)
 
 	for _, index := range []int{-1, 5, 99} {
-		_, err := openZipEntryDownload(p, index)
+		_, err := openZipEntryDownload(p, index, "")
 		assertMisoErrCode(t, err, api.ZipEntryNotFound)
 	}
 }
@@ -264,7 +256,7 @@ func TestZipEntryDownloadRefusesOutOfRangeIndex(t *testing.T) {
 func TestZipEntryDownloadRefusesNonZip(t *testing.T) {
 	p := writeTestFile(t, "not a zip archive, just bytes")
 
-	_, err := openZipEntryDownload(p, 0)
+	_, err := openZipEntryDownload(p, 0, "")
 	assertMisoErrCode(t, err, api.IllegalFormat)
 }
 
@@ -274,7 +266,7 @@ func TestZipEntryDownloadRefusesUnsupportedCompression(t *testing.T) {
 	})
 	patchZipMethod(t, p, 12)
 
-	_, err := openZipEntryDownload(p, 0)
+	_, err := openZipEntryDownload(p, 0, "")
 	assertMisoErrCode(t, err, api.IllegalFormat)
 }
 
@@ -287,7 +279,7 @@ func TestRandZipEntryFileKey(t *testing.T) {
 	rail := miso.EmptyRail()
 
 	t.Run("valid index stores the entry index and basename", func(t *testing.T) {
-		key, err := RandZipEntryFileKey(rail, fileId, 2)
+		key, err := RandZipEntryFileKey(rail, fileId, 2, "")
 		if err != nil {
 			t.Fatalf("RandZipEntryFileKey returned error, %v", err)
 		}
@@ -310,7 +302,7 @@ func TestRandZipEntryFileKey(t *testing.T) {
 	})
 
 	t.Run("whole-file key carries no index", func(t *testing.T) {
-		key, err := randFileKey(rail, "archive.zip", fileId, nil)
+		key, err := randFileKey(rail, "archive.zip", fileId, nil, "")
 		if err != nil {
 			t.Fatalf("randFileKey returned error, %v", err)
 		}
@@ -325,7 +317,7 @@ func TestRandZipEntryFileKey(t *testing.T) {
 
 	t.Run("out-of-range index is refused", func(t *testing.T) {
 		for _, index := range []int{-1, 99} {
-			key, err := RandZipEntryFileKey(rail, fileId, index)
+			key, err := RandZipEntryFileKey(rail, fileId, index, "")
 			if key != "" {
 				t.Errorf("index %d minted key %q, want none", index, key)
 			}
@@ -334,7 +326,7 @@ func TestRandZipEntryFileKey(t *testing.T) {
 	})
 
 	t.Run("folder index is refused", func(t *testing.T) {
-		key, err := RandZipEntryFileKey(rail, fileId, 0)
+		key, err := RandZipEntryFileKey(rail, fileId, 0, "")
 		if key != "" {
 			t.Errorf("folder index minted key %q, want none", key)
 		}
@@ -347,7 +339,7 @@ func TestRandZipEntryFileKey(t *testing.T) {
 			api.FileStatusLogicDel, deletedId).Error; err != nil {
 			t.Fatalf("failed to mark the file deleted, %v", err)
 		}
-		key, err := RandZipEntryFileKey(rail, deletedId, 1)
+		key, err := RandZipEntryFileKey(rail, deletedId, 1, "")
 		if key != "" {
 			t.Errorf("a deleted file minted key %q, want none", key)
 		}
@@ -362,7 +354,7 @@ func TestRandZipEntryFileKey(t *testing.T) {
 			{index: 1, want: "first"},
 			{index: 2, want: "second"},
 		} {
-			key, err := RandZipEntryFileKey(rail, fileId, c.index)
+			key, err := RandZipEntryFileKey(rail, fileId, c.index, "")
 			if err != nil {
 				t.Fatalf("RandZipEntryFileKey(index=%d) returned error, %v", c.index, err)
 			}
@@ -386,7 +378,7 @@ func TestRandZipEntryFileKey(t *testing.T) {
 	})
 
 	t.Run("whole-file key still serves the whole file", func(t *testing.T) {
-		key, err := randFileKey(rail, "archive.zip", fileId, nil)
+		key, err := randFileKey(rail, "archive.zip", fileId, nil, "")
 		if err != nil {
 			t.Fatalf("randFileKey returned error, %v", err)
 		}
@@ -406,7 +398,7 @@ func TestRandZipEntryFileKey(t *testing.T) {
 	})
 
 	t.Run("stream endpoint refuses an entry key", func(t *testing.T) {
-		key, err := RandZipEntryFileKey(rail, fileId, 1)
+		key, err := RandZipEntryFileKey(rail, fileId, 1, "")
 		if err != nil {
 			t.Fatalf("RandZipEntryFileKey returned error, %v", err)
 		}

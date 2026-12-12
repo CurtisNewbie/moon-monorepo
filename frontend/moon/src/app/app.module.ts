@@ -1,5 +1,6 @@
 import { BrowserModule } from "@angular/platform-browser";
 import { NgModule } from "@angular/core";
+import { A11yModule } from "@angular/cdk/a11y";
 import { PdfJsViewerModule } from "ng2-pdfjs-viewer";
 import { AppRoutingModule } from "./app-routing.module";
 import { AppComponent } from "./app.component";
@@ -192,6 +193,7 @@ PlotlyModule.plotlyjs = PlotlyJS;
   ],
   imports: [
     PlotlyModule,
+    A11yModule,
     MatTabsModule,
     MatCheckboxModule,
     MatAutocompleteModule,

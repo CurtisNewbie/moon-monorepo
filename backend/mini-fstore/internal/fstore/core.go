@@ -98,6 +98,10 @@ type CachedFile struct {
 	// ZipIndex is set only on an entry key: the central-directory position the
 	// key is scoped to.
 	ZipIndex *int `json:"zipIndex,omitempty"`
+	// Password is set only on an entry key whose entry must be decrypted. The
+	// payload keeps the real value, because the download decrypts with it; the
+	// request types mask it elsewhere. It is never logged, returned or refreshed.
+	Password string `json:"password,omitempty"`
 }
 
 type PDelFileOp interface {
@@ -405,25 +409,30 @@ func RandFileKey(rail miso.Rail, name string, fileId string) (string, error) {
 	if err := FastCheckFileExists(rail, fileId); err != nil {
 		return "", err
 	}
-	return randFileKey(rail, name, fileId, nil)
+	return randFileKey(rail, name, fileId, nil, "")
 }
 
-// zipIndex is nil for a whole-file key.
-func randFileKey(rail miso.Rail, name string, fileId string, zipIndex *int) (string, error) {
+// zipIndex is nil for a whole-file key. password is set only on an entry key
+// whose entry must be decrypted; it does not change the key's life. The payload
+// keeps the password itself: the raw download decrypts with it.
+func randFileKey(rail miso.Rail, name string, fileId string, zipIndex *int, password api.ZipPassword) (string, error) {
 	fk := randutil.ERand(30)
-	sby, em := json.WriteJson(CachedFile{Name: name, FileId: fileId, ZipIndex: zipIndex})
+	sby, em := json.WriteJson(CachedFile{Name: name, FileId: fileId, ZipIndex: zipIndex, Password: string(password)})
 	if em != nil {
 		return "", errs.Wrapf(em, "failed to marshal to CachedFile")
 	}
-	if err := redis.Set(rail, "fstore:file:key:"+fk, string(sby), 30*time.Minute); err != nil {
+	if err := redis.Set(rail, "fstore:file:key:"+fk, string(sby), fileKeyTTL); err != nil {
 		return "", errs.Wrapf(err, "failed to cache the generated file key")
 	}
 	return fk, nil
 }
 
+// Every key, whether it carries a password or not, expires after thirty minutes.
+const fileKeyTTL = 30 * time.Minute
+
 // Refresh file key's expiration
 func RefreshFileKeyExp(rail miso.Rail, fileKey string) error {
-	c := redis.GetRedis().Expire(rail.Context(), "fstore:file:key:"+fileKey, 30*time.Minute)
+	c := redis.GetRedis().Expire(rail.Context(), "fstore:file:key:"+fileKey, fileKeyTTL)
 	if c.Err() != nil {
 		rail.Warnf("Failed to refresh file key expiration, fileKey: %v, %v", fileKey, c.Err())
 		return fmt.Errorf("failed to refresh key expiration, %v", c.Err())
@@ -534,7 +543,7 @@ func DownloadFileKey(rail miso.Rail, w http.ResponseWriter, fileKey string) erro
 
 	// an entry key serves only that entry, decompressed
 	if cachedFile.ZipIndex != nil {
-		return downloadZipEntryKey(w, ff, *cachedFile.ZipIndex)
+		return downloadZipEntryKey(w, ff, *cachedFile.ZipIndex, cachedFile.Password)
 	}
 
 	if inclName {

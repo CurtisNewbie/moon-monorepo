@@ -49,6 +49,11 @@
                     <i class="bi zip-tree-icon" [ngClass]="iconOf(node)"></i>
                 </span>
                 <span class="zip-tree-name" [attr.title]="node.name">{{ node.name }}</span>
+                <span *ngIf="node.encrypted" class="zip-tree-lock" role="img"
+                    [attr.aria-label]="'zip-tree-preview' | trl:'encryptedEntry'"
+                    [matTooltip]="'zip-tree-preview' | trl:'encryptedEntry'">
+                    <i class="bi bi-lock-fill"></i>
+                </span>
                 <span *ngIf="!node.dir" class="zip-tree-size">{{ sizeOf(node) }}</span>
             </div>
         </mat-tree-node>
@@ -59,4 +64,30 @@
     <button mat-button class="zip-tree-download" [disabled]="!selected"
         (click)="downloadSelected()">{{'zip-tree-preview' | trl:'download'}}</button>
     <button mat-button [mat-dialog-close]="true">{{'zip-tree-preview' | trl:'close'}}</button>
+</div>
+
+<!-- The password prompt sits over the tree so the dialog, its selection and
+     the entry it downloads stay where they were across a bad-password retry. -->
+<div *ngIf="promptOpen" class="zip-password-backdrop" cdkTrapFocus [cdkTrapFocusAutoCapture]="true"
+    (keydown.escape)="$event.stopPropagation(); closePasswordPrompt()">
+    <div class="zip-password-prompt mat-app-background mat-elevation-z8" role="dialog" aria-modal="true"
+        aria-labelledby="zip-password-title" [style.width]="promptSize.width"
+        [style.max-width]="promptSize.maxWidth">
+        <h3 id="zip-password-title" class="zip-password-title">{{'zip-tree-preview' | trl:'passwordTitle'}}</h3>
+        <div *ngIf="passwordError" id="zip-password-error" class="zip-password-error" role="alert">
+            {{ passwordError }}
+        </div>
+        <mat-form-field class="zip-password-field" floatLabel="always">
+            <mat-label>{{'zip-tree-preview' | trl:'passwordLabel'}}</mat-label>
+            <input #passwordInput matInput type="password" autocomplete="off"
+                [attr.aria-describedby]="passwordError ? 'zip-password-error' : null"
+                (keydown.enter)="submitPassword()">
+        </mat-form-field>
+        <div class="zip-password-actions">
+            <button mat-button class="zip-password-cancel"
+                (click)="closePasswordPrompt()">{{'zip-tree-preview' | trl:'cancel'}}</button>
+            <button mat-button class="zip-password-confirm" [disabled]="minting"
+                (click)="submitPassword()">{{'zip-tree-preview' | trl:'download'}}</button>
+        </div>
+    </div>
 </div>

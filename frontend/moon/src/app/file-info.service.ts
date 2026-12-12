@@ -57,15 +57,24 @@ export class FileInfoService {
   /**
    * Mint a temporary key for one entry of a Zip file, addressed by its
    * central-directory index. The key downloads exactly that entry.
+   *
+   * `password` is the archive's password and only an encrypted entry needs it;
+   * it rides in the POST body, never in a URL, and an empty one is left out so
+   * the server reports the entry as password-required.
    */
   public mintZipEntryToken(
     fileKey: string,
-    index: number
+    index: number,
+    password?: string
   ): Observable<Resp<string>> {
-    return this.http.post<Resp<string>>(`vfm/open/api/file/zip/entry/token`, {
+    const body: { fileKey: string; index: number; password?: string } = {
       fileKey,
       index,
-    });
+    };
+    if (password) {
+      body.password = password;
+    }
+    return this.http.post<Resp<string>>(`vfm/open/api/file/zip/entry/token`, body);
   }
 
   public jumpToDownloadUrl(fileKey: string): void {
