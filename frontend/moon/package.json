@@ -4,7 +4,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build",
+    "build": "NODE_OPTIONS=--openssl-legacy-provider ng build",
     "test": "NODE_OPTIONS=--openssl-legacy-provider ng test",
     "lint": "npm run lint:breakpoints && ng lint",
     "lint:breakpoints": "node scripts/check-breakpoints.js",
