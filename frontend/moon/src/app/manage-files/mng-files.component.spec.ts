@@ -2454,6 +2454,41 @@ describe('MngFilesComponent zip tree preview', () => {
     );
     expect(dialog.open).not.toHaveBeenCalled();
   });
+
+  it('opens the tree when a Zip row is clicked, without expanding the row', () => {
+    component.fileInfoList = [ZIP];
+
+    component.onRowClicked({} as any, ZIP, 0);
+    fixture.detectChanges();
+
+    expect(fileService.fetchZipTree).toHaveBeenCalledWith('zip-1');
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+    expect(dialog.open.calls.mostRecent().args[0]).toBe(ZipTreePreviewComponent);
+    expect(component.curr).toBeFalsy();
+  });
+
+  it('opens the tree from a Zip row clicked inside a directory', () => {
+    component.inFolderNo = 'dir-9';
+    component.fileInfoList = [ZIP];
+
+    component.onRowClicked({} as any, ZIP, 0);
+    fixture.detectChanges();
+
+    expect(fileService.fetchZipTree).toHaveBeenCalledWith('zip-1');
+    expect(dialog.open.calls.mostRecent().args[0]).toBe(ZipTreePreviewComponent);
+  });
+
+  it('leaves a clicked row that is neither displayable nor a Zip alone', () => {
+    const bin = imgFile('bin-1', 'payload.bin');
+    component.fileInfoList = [bin];
+
+    component.onRowClicked({} as any, bin, 0);
+    fixture.detectChanges();
+
+    expect(fileService.fetchZipTree).not.toHaveBeenCalled();
+    expect(fileService.generateFileTempToken).not.toHaveBeenCalled();
+    expect(dialog.open).not.toHaveBeenCalled();
+  });
 });
 
 /**

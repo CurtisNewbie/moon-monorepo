@@ -1469,9 +1469,7 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
     }
 
     if (this.inFolderNo) {
-      if (row.isDisplayable) {
-        this.preview(row, idx);
-      }
+      this.openFileOnClick(row, idx);
       return;
     }
 
@@ -1485,8 +1483,21 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
       this.goToDir(row.uuid, row.isComic);
       return;
     }
+    this.openFileOnClick(row, idx);
+  }
+
+  /**
+   * A file row's click shows the file: a displayable one in its viewer, a Zip's
+   * entries in the tree dialog. The expanded panel's tree button is a shortcut
+   * on the same surface, not the only way in.
+   */
+  private openFileOnClick(row: FileInfo, idx: number): void {
     if (row.isDisplayable) {
       this.preview(row, idx);
+      return;
+    }
+    if (this.canPreviewZipTree(row)) {
+      this.previewZipTree(row);
     }
   }
 
