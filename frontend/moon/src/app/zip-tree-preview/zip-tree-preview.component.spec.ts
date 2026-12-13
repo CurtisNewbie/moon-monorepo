@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { A11yModule } from '@angular/cdk/a11y';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -18,6 +18,9 @@ import {
 } from 'src/common/zip-tree';
 import { FileInfoService } from '../file-info.service';
 import { I18n } from '../i18n.service';
+import { ImageViewerComponent } from '../image-viewer/image-viewer.component';
+import { NavigationService } from '../navigation.service';
+import { NavType } from '../routes';
 import { TrlPipe } from '../trl.pipe';
 import {
   ZipTreePreviewComponent,
@@ -60,6 +63,9 @@ describe('ZipTreePreviewComponent', () => {
   let dialogData: ZipTreePreviewData;
   let fileService: { mintZipEntryToken: jasmine.Spy };
   let snackBar: { open: jasmine.Spy };
+  let dialog: { open: jasmine.Spy };
+  let nav: { navigateTo: jasmine.Spy };
+  let dialogRef: { close: jasmine.Spy };
   let openSpy: jasmine.Spy;
 
   beforeEach(() => {
@@ -69,6 +75,9 @@ describe('ZipTreePreviewComponent', () => {
         .and.returnValue(of({ error: false, msg: '', data: 'entry-token' })),
     };
     snackBar = { open: jasmine.createSpy('open') };
+    dialog = { open: jasmine.createSpy('open').and.returnValue({}) };
+    nav = { navigateTo: jasmine.createSpy('navigateTo') };
+    dialogRef = { close: jasmine.createSpy('close') };
     openSpy = spyOn(window, 'open').and.stub();
 
     TestBed.configureTestingModule({
@@ -84,8 +93,10 @@ describe('ZipTreePreviewComponent', () => {
         MatTreeModule,
       ],
       providers: [
-        { provide: MatDialogRef, useValue: { close: () => undefined } },
+        { provide: MatDialogRef, useValue: dialogRef },
         { provide: MAT_DIALOG_DATA, useFactory: () => dialogData },
+        { provide: MatDialog, useValue: dialog },
+        { provide: NavigationService, useValue: nav },
         { provide: FileInfoService, useValue: fileService },
         { provide: MatSnackBar, useValue: snackBar },
         {
@@ -161,6 +172,12 @@ describe('ZipTreePreviewComponent', () => {
   function downloadButton(): HTMLButtonElement {
     return fixture.nativeElement.querySelector(
       'button.zip-tree-download'
+    ) as HTMLButtonElement;
+  }
+
+  function previewButton(): HTMLButtonElement {
+    return fixture.nativeElement.querySelector(
+      'button.zip-tree-preview'
     ) as HTMLButtonElement;
   }
 
@@ -597,6 +614,370 @@ describe('ZipTreePreviewComponent', () => {
     expect(downloadButton().disabled).toBeFalse();
   });
 
+  it('disables Preview until a file row is selected', () => {
+    open({
+      name: 'photos.zip',
+      preview: preview([file('readme.txt', 2048, 3)]),
+    });
+
+    expect(previewButton().disabled).toBeTrue();
+
+    rowNamed('readme.txt').click();
+    fixture.detectChanges();
+
+    expect(previewButton().disabled).toBeFalse();
+  });
+
+  it('keeps Preview disabled for a folder', () => {
+    open({
+      name: 'photos.zip',
+      preview: preview([folder('album', [file('inside.txt', 1, 2)])]),
+    });
+
+    rowNamed('album').click();
+    fixture.detectChanges();
+
+    expect(selectedRows()).toEqual([]);
+    expect(previewButton().disabled).toBeTrue();
+  });
+
+  it('disables Preview for a video entry and for an entry with no previewable suffix', () => {
+    open({
+      name: 'mixed.zip',
+      preview: preview([file('clip.mp4', 10, 2), file('blob.bin', 10, 3)]),
+    });
+
+    rowNamed('clip.mp4').click();
+    fixture.detectChanges();
+
+    expect(isSelected(rowNamed('clip.mp4'))).toBeTrue();
+    expect(previewButton().disabled).toBeTrue();
+
+    rowNamed('blob.bin').click();
+    fixture.detectChanges();
+
+    expect(isSelected(rowNamed('blob.bin'))).toBeTrue();
+    expect(previewButton().disabled).toBeTrue();
+  });
+
+  it('enables Preview for an image, PDF, text, HTML and Word entry', () => {
+    open({
+      name: 'mixed.zip',
+      preview: preview([
+        file('photo.png', 10, 1),
+        file('manual.pdf', 10, 2),
+        file('readme.txt', 10, 3),
+        file('page.html', 10, 4),
+        file('report.docx', 10, 5),
+      ]),
+    });
+
+    ['photo.png', 'manual.pdf', 'readme.txt', 'page.html', 'report.docx'].forEach(
+      (name) => {
+        rowNamed(name).click();
+        fixture.detectChanges();
+
+        expect(previewButton().disabled)
+          .withContext(name)
+          .toBeFalse();
+      }
+    );
+  });
+
+  it('previews an image entry over the tree with the entry basename and that entry\'s bytes', () => {
+    fileService.mintZipEntryToken.and.returnValue(
+      of({ error: false, msg: '', data: 'token/2' })
+    );
+    open({
+      name: 'photos.zip',
+      preview: preview([file('shot.PNG', 1024, 7)]),
+    });
+
+    rowNamed('shot.PNG').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      7,
+      undefined
+    );
+    expect(dialog.open.calls.mostRecent().args[0]).toBe(ImageViewerComponent);
+    expect(dialog.open.calls.mostRecent().args[1].data).toEqual({
+      name: 'shot.PNG',
+      url: 'fstore/file/raw?key=token%2F2',
+      rotate: false,
+    });
+    expect(dialogRef.close).not.toHaveBeenCalled();
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('shot.PNG'))).toBeTrue();
+  });
+
+  it('previews an encrypted image entry over the tree and keeps the tree open', () => {
+    fileService.mintZipEntryToken.and.returnValue(
+      of({ error: false, msg: '', data: 'token/2' })
+    );
+    open({
+      name: 'secret.zip',
+      preview: preview([file('shot.PNG', 1024, 7, true)]),
+    });
+
+    rowNamed('shot.PNG').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+    typePassword('s3cret');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      7,
+      's3cret'
+    );
+    expect(dialog.open.calls.mostRecent().args[0]).toBe(ImageViewerComponent);
+    expect(dialog.open.calls.mostRecent().args[1].data).toEqual({
+      name: 'shot.PNG',
+      url: 'fstore/file/raw?key=token%2F2',
+      rotate: false,
+    });
+    expect(dialogRef.close).not.toHaveBeenCalled();
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(prompt()).toBeNull();
+
+    // the prompt reopens empty: the password outlived nothing
+    downloadButton().click();
+    fixture.detectChanges();
+    expect(passwordInput().value).toBe('');
+  });
+
+  [
+    { label: 'PDF', name: 'manual.pdf', type: NavType.PDF_VIEWER, uuid: true },
+    { label: 'text', name: 'readme.txt', type: NavType.TXT_VIEWER, uuid: true },
+    {
+      label: 'web page',
+      name: 'page.html',
+      type: NavType.WEBPAGE_VIEWER,
+      uuid: true,
+    },
+    { label: 'Word', name: 'report.docx', type: NavType.DOCX_VIEWER, uuid: false },
+  ].forEach(({ label, name, type, uuid }) => {
+    [false, true].forEach((encrypted) => {
+      const entry = encrypted ? 'an encrypted' : 'a';
+      it(`opens ${entry} ${label} entry in its viewer with its basename and bytes`, () => {
+        fileService.mintZipEntryToken.and.returnValue(
+          of({ error: false, msg: '', data: 'token/2' })
+        );
+        open({
+          name: 'mixed.zip',
+          preview: preview([file(name, 1024, 4, encrypted)]),
+        });
+
+        rowNamed(name).click();
+        fixture.detectChanges();
+        previewButton().click();
+        fixture.detectChanges();
+
+        if (encrypted) {
+          expect(prompt()).not.toBeNull();
+          expect(confirmButton().textContent.trim()).toBe('preview');
+          typePassword('s3cret');
+          confirmButton().click();
+          fixture.detectChanges();
+        }
+
+        expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+          'zip-1',
+          4,
+          encrypted ? 's3cret' : undefined
+        );
+        expect(dialogRef.close).toHaveBeenCalledTimes(1);
+        const [target, params] = nav.navigateTo.calls.mostRecent().args;
+        expect(target).toBe(type);
+        expect(params.length).toBe(1);
+        expect(params[0].name).toBe(name);
+        expect(params[0].url).toBe('fstore/file/raw?key=token%2F2');
+        // the PDF viewer keeps a page per entry; the Word viewer keeps none
+        if (uuid) {
+          expect(params[0].uuid).toContain('zip-1');
+          expect(params[0].uuid).toContain('4');
+        } else {
+          expect(params[0].uuid).toBeUndefined();
+        }
+        if (encrypted) {
+          expect(prompt()).toBeNull();
+        }
+        expect(openSpy).not.toHaveBeenCalled();
+        expect(dialog.open).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  it('closes the tree before it opens a viewer route', () => {
+    const order: string[] = [];
+    dialogRef.close.and.callFake(() => order.push('close'));
+    nav.navigateTo.and.callFake(() => order.push('navigate'));
+    open({
+      name: 'photos.zip',
+      preview: preview([file('manual.pdf', 1024, 4)]),
+    });
+
+    rowNamed('manual.pdf').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(order).toEqual(['close', 'navigate']);
+  });
+
+  it('mints once and opens one image viewer when Preview is clicked twice', () => {
+    const pendingMint = new Subject<Resp<string>>();
+    fileService.mintZipEntryToken.and.returnValue(pendingMint.asObservable());
+    open({
+      name: 'photos.zip',
+      preview: preview([file('shot.png', 1024, 7)]),
+    });
+
+    rowNamed('shot.png').click();
+    fixture.detectChanges();
+    previewButton().click();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledTimes(1);
+    expect(previewButton().disabled).toBeTrue();
+    expect(downloadButton().disabled).toBeTrue();
+    expect(dialog.open).not.toHaveBeenCalled();
+
+    pendingMint.next({ error: false, msg: '', data: 'entry-token' });
+    fixture.detectChanges();
+
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+    expect(dialog.open.calls.mostRecent().args[1].data).toEqual({
+      name: 'shot.png',
+      url: 'fstore/file/raw?key=entry-token',
+      rotate: false,
+    });
+    expect(dialogRef.close).not.toHaveBeenCalled();
+  });
+
+  it('mints once and navigates once when Preview is clicked twice', () => {
+    const pendingMint = new Subject<Resp<string>>();
+    fileService.mintZipEntryToken.and.returnValue(pendingMint.asObservable());
+    open({
+      name: 'photos.zip',
+      preview: preview([file('manual.pdf', 1024, 4)]),
+    });
+
+    rowNamed('manual.pdf').click();
+    fixture.detectChanges();
+    previewButton().click();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledTimes(1);
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+
+    pendingMint.next({ error: false, msg: '', data: 'entry-token' });
+    fixture.detectChanges();
+
+    expect(nav.navigateTo).toHaveBeenCalledTimes(1);
+    expect(dialogRef.close).toHaveBeenCalledTimes(1);
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows a refused preview mint in the snackbar, opens no viewer and keeps the selection', () => {
+    fileService.mintZipEntryToken.and.returnValue(
+      of({ error: true, msg: 'ZIP_ENTRY_NOT_FOUND', data: null })
+    );
+    open({
+      name: 'photos.zip',
+      preview: preview([file('manual.pdf', 1024, 4)]),
+    });
+
+    rowNamed('manual.pdf').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(snackBar.open).toHaveBeenCalledWith('ZIP_ENTRY_NOT_FOUND', 'ok', {
+      duration: 6000,
+    });
+    expect(dialogRef.close).not.toHaveBeenCalled();
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('manual.pdf'))).toBeTrue();
+    expect(previewButton().disabled).toBeFalse();
+  });
+
+  it('shows a failed preview request in the snackbar and opens no viewer', () => {
+    fileService.mintZipEntryToken.and.returnValue(
+      throwError(new Error('mint failed'))
+    );
+    open({
+      name: 'photos.zip',
+      preview: preview([file('shot.png', 1024, 4)]),
+    });
+
+    rowNamed('shot.png').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(snackBar.open).toHaveBeenCalledWith('previewFailed', 'ok', {
+      duration: 6000,
+    });
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(dialogRef.close).not.toHaveBeenCalled();
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('shot.png'))).toBeTrue();
+  });
+
+  it('previews each of two entries sharing a basename with its own bytes and identity', () => {
+    open({
+      name: 'dup.zip',
+      preview: preview([file('dup.txt', 1, 2), file('dup.txt', 1, 9)]),
+    });
+
+    const [first, second] = rowsNamed('dup.txt');
+    first.click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      2,
+      undefined
+    );
+    const firstParams = nav.navigateTo.calls.mostRecent().args[1][0];
+    expect(firstParams.name).toBe('dup.txt');
+    expect(firstParams.uuid).toContain('zip-1');
+    expect(firstParams.uuid).toContain('2');
+
+    second.click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      9,
+      undefined
+    );
+    const secondParams = nav.navigateTo.calls.mostRecent().args[1][0];
+    expect(secondParams.name).toBe('dup.txt');
+    expect(secondParams.uuid).toContain('zip-1');
+    expect(secondParams.uuid).toContain('9');
+    expect(secondParams.uuid).not.toBe(firstParams.uuid);
+    expect(isSelected(second)).toBeTrue();
+    expect(isSelected(first)).toBeFalse();
+  });
+
   it('asks for the password on an encrypted row instead of downloading it', () => {
     open({
       name: 'secret.zip',
@@ -609,6 +990,134 @@ describe('ZipTreePreviewComponent', () => {
     expect(passwordInput().type).toBe('password');
     expect(openSpy).not.toHaveBeenCalled();
     expect(fileService.mintZipEntryToken).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+  });
+
+  it('asks for the password on Preview and confirms with Preview', () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    rowNamed('secret.txt').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+
+    expect(prompt()).not.toBeNull();
+    expect(confirmButton().textContent.trim()).toBe('preview');
+    expect(fileService.mintZipEntryToken).not.toHaveBeenCalled();
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(dialogRef.close).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+  });
+
+  it('previews an encrypted entry only after its password is accepted', () => {
+    const minting = new Subject<Resp<string>>();
+    fileService.mintZipEntryToken.and.returnValue(minting.asObservable());
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    rowNamed('secret.txt').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+    typePassword('s3cret');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      6,
+      's3cret'
+    );
+    expect(passwordInput().value).toBe('');
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(dialogRef.close).not.toHaveBeenCalled();
+
+    minting.next({ error: false, msg: '', data: 'entry-token' });
+    fixture.detectChanges();
+
+    expect(nav.navigateTo).toHaveBeenCalledWith(NavType.TXT_VIEWER, [
+      {
+        name: 'secret.txt',
+        url: 'fstore/file/raw?key=entry-token',
+        uuid: jasmine.any(String),
+      },
+    ]);
+    expect(prompt()).toBeNull();
+  });
+
+  it('keeps a refused preview password in the prompt, wipes the field and opens nothing', () => {
+    fileService.mintZipEntryToken.and.returnValue(
+      of({ error: true, msg: 'ZIP_ENTRY_BAD_PASSWORD', data: null })
+    );
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    rowNamed('secret.txt').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+    typePassword('wrong');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    expect(prompt()).not.toBeNull();
+    expect(prompt().textContent).toContain('ZIP_ENTRY_BAD_PASSWORD');
+    expect(passwordInput().value).toBe('');
+    expect(snackBar.open).not.toHaveBeenCalled();
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+  });
+
+  it('cancels a preview prompt with no request and no viewer', () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    rowNamed('secret.txt').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+    typePassword('typed');
+    cancelButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).not.toHaveBeenCalled();
+    expect(prompt()).toBeNull();
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
+  });
+
+  it('cancels a preview prompt on Escape, requesting nothing and opening no viewer', () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    rowNamed('secret.txt').click();
+    fixture.detectChanges();
+    previewButton().click();
+    fixture.detectChanges();
+    typePassword('typed');
+    passwordInput().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+    fixture.detectChanges();
+
+    expect(prompt()).toBeNull();
+    expect(fileService.mintZipEntryToken).not.toHaveBeenCalled();
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
     expect(isSelected(rowNamed('secret.txt'))).toBeTrue();
   });
 
@@ -653,6 +1162,31 @@ describe('ZipTreePreviewComponent', () => {
     });
 
     askPasswordFor('secret.txt');
+    typePassword('s3cret');
+    confirmButton().click();
+    fixture.detectChanges();
+
+    expect(fileService.mintZipEntryToken).toHaveBeenCalledWith(
+      'zip-1',
+      6,
+      's3cret'
+    );
+    expect(openSpy.calls.allArgs()).toEqual([
+      ['fstore/file/raw?key=entry-token', '_parent'],
+    ]);
+    expect(prompt()).toBeNull();
+  });
+
+  it('labels the download prompt\'s confirm Download and saves in the page', () => {
+    open({
+      name: 'secret.zip',
+      preview: preview([file('secret.txt', 10, 6, true)]),
+    });
+
+    askPasswordFor('secret.txt');
+
+    expect(confirmButton().textContent.trim()).toBe('download');
+
     typePassword('s3cret');
     confirmButton().click();
     fixture.detectChanges();

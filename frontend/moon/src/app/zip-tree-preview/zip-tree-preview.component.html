@@ -61,7 +61,9 @@
 </div>
 
 <div mat-dialog-actions align="end">
-    <button mat-button class="zip-tree-download" [disabled]="!selected"
+    <button mat-button class="zip-tree-preview" [disabled]="minting || !canPreview()"
+        (click)="previewSelected()">{{'zip-tree-preview' | trl:'preview'}}</button>
+    <button mat-button class="zip-tree-download" [disabled]="minting || !selected"
         (click)="downloadSelected()">{{'zip-tree-preview' | trl:'download'}}</button>
     <button mat-button [mat-dialog-close]="true">{{'zip-tree-preview' | trl:'close'}}</button>
 </div>
@@ -87,7 +89,7 @@
             <button mat-button class="zip-password-cancel"
                 (click)="closePasswordPrompt()">{{'zip-tree-preview' | trl:'cancel'}}</button>
             <button mat-button class="zip-password-confirm" [disabled]="minting"
-                (click)="submitPassword()">{{'zip-tree-preview' | trl:'download'}}</button>
+                (click)="submitPassword()">{{'zip-tree-preview' | trl:(promptAction === 'preview' ? 'preview' : 'download')}}</button>
         </div>
     </div>
 </div>
