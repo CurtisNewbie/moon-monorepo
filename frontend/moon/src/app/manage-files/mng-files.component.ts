@@ -1488,8 +1488,7 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
 
   /**
    * A file row's click shows the file: a displayable one in its viewer, a Zip's
-   * entries in the tree dialog. The expanded panel's tree button is a shortcut
-   * on the same surface, not the only way in.
+   * entries in the tree dialog, and nothing for any other kind.
    */
   private openFileOnClick(row: FileInfo, idx: number): void {
     if (row.isDisplayable) {
@@ -1668,9 +1667,6 @@ export class MngFilesComponent implements OnInit, OnDestroy, DoCheck {
 
   /** Read the archive's structure and show it, without extracting anything. */
   previewZipTree(fi: FileInfo): void {
-    if (!fi) {
-      return;
-    }
     this.fileService.fetchZipTree(fi.uuid).subscribe({
       next: (resp) => {
         if (resp.error) {

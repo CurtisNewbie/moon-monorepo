@@ -276,7 +276,6 @@ export const enUSDict = {
     openDir: "Open Directory",
     download: "Download",
     settings: "Settings",
-    showZipTree: "Show tree",
     requestFailedUnknownError: "Request failed, unknown error",
   },
   "zip-tree-preview": {
@@ -754,7 +753,6 @@ export const zhCNDict = {
     openDir: "打开所在文件夹",
     download: "下载",
     settings: "设置",
-    showZipTree: "查看目录",
     requestFailedUnknownError: "请求失败，未知错误",
   },
   "zip-tree-preview": {

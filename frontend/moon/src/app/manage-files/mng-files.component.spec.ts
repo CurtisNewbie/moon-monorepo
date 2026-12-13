@@ -2288,8 +2288,6 @@ describe('MngFilesComponent zip tree preview', () => {
   let mobile$: BehaviorSubject<boolean>;
 
   const ZIP = imgFile('zip-1', 'photos.zip');
-  const PNG = imgFile('png-1', 'photo.png');
-  const DIR = { uuid: 'dir-1', name: 'Album', isDir: true } as FileInfo;
 
   const PREVIEW = {
     tree: {
@@ -2377,39 +2375,19 @@ describe('MngFilesComponent zip tree preview', () => {
     fixture.detectChanges();
   }
 
-  function showTreeButton(): HTMLButtonElement {
-    return fixture.nativeElement.querySelector(
-      'tr.detail-row button.zip-tree-btn'
-    ) as HTMLButtonElement;
-  }
-
-  it('offers the tree on a Zip file', () => {
+  it('leaves no tree button in the expanded panel, now that the row click opens the tree', () => {
     component.fileInfoList = [ZIP];
     expand(ZIP);
 
-    expect(showTreeButton()).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('button.zip-tree-btn')
+    ).toBeNull();
   });
 
-  it('offers no tree on a file that is not a Zip', () => {
-    component.fileInfoList = [PNG];
-    expand(PNG);
-
-    expect(showTreeButton()).toBeNull();
-  });
-
-  it('offers no tree on a directory whose name ends in zip', () => {
-    const zipDir = { uuid: 'dir-2', name: 'archive.zip', isDir: true } as FileInfo;
-    component.fileInfoList = [zipDir];
-    expand(zipDir);
-
-    expect(showTreeButton()).toBeNull();
-  });
-
-  it('requests the preview for the expanded row and opens the dialog with it', () => {
+  it('requests the preview when a Zip row is clicked and opens the dialog with it', () => {
     component.fileInfoList = [ZIP];
-    expand(ZIP);
 
-    showTreeButton().click();
+    component.onRowClicked({} as any, ZIP, 0);
     fixture.detectChanges();
 
     expect(fileService.fetchZipTree).toHaveBeenCalledWith('zip-1');
@@ -2419,51 +2397,6 @@ describe('MngFilesComponent zip tree preview', () => {
     expect(options.data).toEqual({ fileKey: 'zip-1', name: 'photos.zip', preview: PREVIEW });
     expect(options.width).toBe('min(720px, 95vw)');
     expect(options.maxWidth).toBe('95vw');
-  });
-
-  it('shows a refused preview in the snackbar and opens no dialog', () => {
-    fileService.fetchZipTree.and.returnValue(
-      of({ error: true, msg: 'Unsupported archive' })
-    );
-    component.fileInfoList = [ZIP];
-    expand(ZIP);
-
-    showTreeButton().click();
-    fixture.detectChanges();
-
-    expect(snackBar.open).toHaveBeenCalledWith('Unsupported archive', 'ok', {
-      duration: 6000,
-    });
-    expect(dialog.open).not.toHaveBeenCalled();
-  });
-
-  it('shows a failed preview request in the snackbar and opens no dialog', () => {
-    fileService.fetchZipTree.and.returnValue(
-      throwError(new Error('preview request failed'))
-    );
-    component.fileInfoList = [ZIP];
-    expand(ZIP);
-
-    showTreeButton().click();
-    fixture.detectChanges();
-
-    expect(snackBar.open).toHaveBeenCalledWith(
-      'requestFailedUnknownError',
-      'ok',
-      { duration: 3000 }
-    );
-    expect(dialog.open).not.toHaveBeenCalled();
-  });
-
-  it('opens the tree when a Zip row is clicked, without expanding the row', () => {
-    component.fileInfoList = [ZIP];
-
-    component.onRowClicked({} as any, ZIP, 0);
-    fixture.detectChanges();
-
-    expect(fileService.fetchZipTree).toHaveBeenCalledWith('zip-1');
-    expect(dialog.open).toHaveBeenCalledTimes(1);
-    expect(dialog.open.calls.mostRecent().args[0]).toBe(ZipTreePreviewComponent);
     expect(component.curr).toBeFalsy();
   });
 
@@ -2487,6 +2420,49 @@ describe('MngFilesComponent zip tree preview', () => {
 
     expect(fileService.fetchZipTree).not.toHaveBeenCalled();
     expect(fileService.generateFileTempToken).not.toHaveBeenCalled();
+    expect(dialog.open).not.toHaveBeenCalled();
+  });
+
+  it('leaves a directory whose name ends in zip alone', () => {
+    const zipDir = { uuid: 'dir-2', name: 'archive.zip', isDir: true } as FileInfo;
+    component.fileInfoList = [zipDir];
+
+    component.onRowClicked({} as any, zipDir, 0);
+    fixture.detectChanges();
+
+    expect(fileService.fetchZipTree).not.toHaveBeenCalled();
+    expect(dialog.open).not.toHaveBeenCalled();
+  });
+
+  it('shows a refused preview in the snackbar and opens no dialog', () => {
+    fileService.fetchZipTree.and.returnValue(
+      of({ error: true, msg: 'Unsupported archive' })
+    );
+    component.fileInfoList = [ZIP];
+
+    component.onRowClicked({} as any, ZIP, 0);
+    fixture.detectChanges();
+
+    expect(snackBar.open).toHaveBeenCalledWith('Unsupported archive', 'ok', {
+      duration: 6000,
+    });
+    expect(dialog.open).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed preview request in the snackbar and opens no dialog', () => {
+    fileService.fetchZipTree.and.returnValue(
+      throwError(new Error('preview request failed'))
+    );
+    component.fileInfoList = [ZIP];
+
+    component.onRowClicked({} as any, ZIP, 0);
+    fixture.detectChanges();
+
+    expect(snackBar.open).toHaveBeenCalledWith(
+      'requestFailedUnknownError',
+      'ok',
+      { duration: 3000 }
+    );
     expect(dialog.open).not.toHaveBeenCalled();
   });
 });
